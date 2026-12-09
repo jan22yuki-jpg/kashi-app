@@ -14,3 +14,4 @@ function showTab(name) {
 document.querySelectorAll('.tabs button').forEach(btn => {
   btn.addEventListener('click', () => showTab(btn.dataset.tab));
 });
+
