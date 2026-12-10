@@ -1,51 +1,80 @@
 //担当:山形・たくみ・けんと
+// calc.js — バイト代アプリの計算
+// ブラウザでは <script src="calc.js"></script> で読み込む。
+// Node.js では const calc = require("./calc.js"); で読み込める（テスト用）。
+
+// ------------------------------------------------------------
+// 1. シフトの勤務時間と日給
+// ------------------------------------------------------------
+
+const MINUTES_PER_DAY = 24 * 60;
+
 /**
- * "HH:MM" 形式の時刻文字列を 0:00 からの経過分数に変換する
- * @param {string} timeStr - "22:00" や "02:00" など
- * @returns {number} 分数
+ * "HH:MM" の時刻を、0時からの分に変える。
+ * 例: "17:00" → 1020、"2:00" → 120
+ * 30分刻みでない時刻や、形が正しくない時刻はエラーにする。
  */
-function timeToMinutes(timeStr) {
-  const [hours, minutes] = timeStr.split(":").map(Number);
-  return hours * 60 + minutes;
+function toMinutes(time) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(time).trim());
+  if (!m) {
+    throw new Error(`時刻の形が正しくありません（例: 17:00）: ${time}`);
+  }
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour > 23 || minute > 59) {
+    throw new Error(`ありえない時刻です: ${time}`);
+  }
+  if (minute % 30 !== 0) {
+    throw new Error(`時刻は30分刻みで入れてください: ${time}`);
+  }
+  return hour * 60 + minute;
 }
 
 /**
- * 1シフトの勤務時間（時間単位）と日給（円）を計算する
- * @param {string} startTime - 開始時刻 ("HH:MM")
- * @param {string} endTime - 終了時刻 ("HH:MM")
- * @param {number} breakMinutes - 休憩時間（分）
- * @param {number} hourlyWage - 時給（円）
- * @returns {{ workHours: number, dailyWage: number }} 勤務時間と日給
+ * シフトの勤務時間（分）を出す。休憩は引いた後の時間。
+ * 終了が開始より前なら、日をまたいだシフトとして計算する。
+ * 例: 22:00〜2:00、休憩30分 → 210分（3.5時間）
  */
-function calculateShiftPay(startTime, endTime, breakMinutes, hourlyWage) {
-  const startMin = timeToMinutes(startTime);
-  let endMin = timeToMinutes(endTime);
+function calcWorkMinutes(start, end, breakMinutes = 0) {
+  const startMin = toMinutes(start);
+  let endMin = toMinutes(end);
 
-  // 終了が開始より前（または同じ）なら、日をまたいだとして24時間(1440分)を足す
-  if (endMin <= startMin) {
-    endMin += 24 * 60;
+  if (endMin === startMin) {
+    throw new Error(`開始と終了が同じ時刻です: ${start}〜${end}`);
+  }
+  if (endMin < startMin) {
+    endMin += MINUTES_PER_DAY; // 日をまたぐシフト
   }
 
-  // 総拘束時間（分）から休憩（分）を引く（0未満にならないようガード）
-  const workMinutes = Math.max(0, endMin - startMin - breakMinutes);
+  if (!Number.isInteger(breakMinutes) || breakMinutes < 0) {
+    throw new Error(`休憩は0以上の分（整数）で入れてください: ${breakMinutes}`);
+  }
 
-  // 時間単位に変換
-  const workHours = workMinutes / 60;
+  const stayMinutes = endMin - startMin; // 休憩を含めた、いる時間
+  if (breakMinutes >= stayMinutes) {
+    throw new Error(`休憩（${breakMinutes}分）がシフトの長さ（${stayMinutes}分）以上です`);
+  }
 
-  // 日給 = 勤務時間 × 時給（1円未満は切り捨て）
-  const dailyWage = Math.floor(workHours * hourlyWage);
-
-  return {
-    workHours,
-    dailyWage,
-  };
+  return stayMinutes - breakMinutes;
 }
 
-// ==========================================
-// テストケース No.8 の検証
-// 条件: 22:00〜翌2:00、休憩30分、時給1,100円 → 3,850円
-// ==========================================
-const testCase8 = calculateShiftPay("22:00", "02:00", 30, 1100);
-console.log("勤務時間:", testCase8.workHours, "時間"); // => 3.5 時間
-console.log("日給:", testCase8.dailyWage, "円");       // => 3850 円
-console.assert(testCase8.dailyWage === 3850, "テストケース8が一致しません");
+/**
+ * 1回のシフトの勤務時間と日給を出す。
+ * shift: { start: "22:00", end: "2:00", breakMinutes: 30 }
+ * wage : 時給（円）
+ * 戻り値: { workMinutes: 210, workHours: 3.5, pay: 3850 }
+ * 日給 = 勤務時間 × 時給（1円未満は切り捨て）。交通費はここでは足さない。
+ */
+function calcShift(shift, wage) {
+  if (!Number.isInteger(wage) || wage <= 0) {
+    throw new Error(`時給は1以上の整数（円）で入れてください: ${wage}`);
+  }
+  const workMinutes = calcWorkMinutes(shift.start, shift.end, shift.breakMinutes ?? 0);
+  const pay = Math.floor((workMinutes * wage) / 60);
+  return { workMinutes, workHours: workMinutes / 60, pay };
+}
+
+// Node.js（テスト）からも使えるようにする。ブラウザでは何もしない。
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { toMinutes, calcWorkMinutes, calcShift };
+}
