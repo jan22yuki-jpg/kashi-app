@@ -46,6 +46,23 @@
           <label for="job-weekend-wage">土日祝の時給（円）</label>
           <input id="job-weekend-wage" name="weekendHourlyWage" type="number" min="1" step="1" required>
 
+          <label class="settings-checkbox" for="night-rate-enabled">
+            <input id="night-rate-enabled" type="checkbox">
+            時間帯による割増を設定する
+          </label>
+          <fieldset id="night-rate-fields" class="night-rate-fields" disabled>
+            <legend>割増時間と倍率</legend>
+            <label for="night-rate-start">開始時刻</label>
+            <input id="night-rate-start" name="nightRateStart" type="time" step="1800" value="22:00" required>
+
+            <label for="night-rate-end">終了時刻</label>
+            <input id="night-rate-end" name="nightRateEnd" type="time" step="1800" value="05:00" required>
+            <p class="field-help">終了時刻が開始時刻より早い場合は、翌日の時刻として扱います。</p>
+
+            <label for="night-rate-multiplier">基本時給に掛ける倍率</label>
+            <input id="night-rate-multiplier" name="nightRateMultiplier" type="number" min="1" step="0.01" value="1.25" required>
+          </fieldset>
+
           <label for="job-transportation-cost">1回あたりの交通費（円）</label>
           <input id="job-transportation-cost" name="transportationCost" type="number" min="0" step="1" value="0" required>
 

@@ -72,6 +72,35 @@ main {
   font-weight: bold;
 }
 
+.settings-card label.settings-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-card label.settings-checkbox input {
+  width: auto;
+  min-height: auto;
+}
+
+.night-rate-fields {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+}
+
+.night-rate-fields legend {
+  padding: 0 6px;
+  font-weight: bold;
+}
+
+.field-help {
+  margin: 6px 0 12px;
+  color: #666;
+  font-size: 14px;
+}
+
 .settings-card input {
   box-sizing: border-box;
   width: 100%;

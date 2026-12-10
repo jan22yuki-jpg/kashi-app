@@ -85,7 +85,11 @@ function homeRender(data) {
     name.textContent = job.name;
     const details = document.createElement('span');
     details.textContent =
-      `平日 ${yen(job.hourlyWage)}・土日祝 ${yen(job.weekendHourlyWage ?? job.hourlyWage)}・交通費 ${yen(job.transportationCost)}／回`;
+      `平日 ${yen(job.hourlyWage)}・土日祝 ${yen(job.weekendHourlyWage ?? job.hourlyWage)}` +
+      (job.nightRate
+        ? `・${job.nightRate.start}〜${job.nightRate.end}は${job.nightRate.multiplier}倍`
+        : '') +
+      `・交通費 ${yen(job.transportationCost)}／回`;
     item.append(name, details);
     jobsList.appendChild(item);
   });

@@ -33,6 +33,19 @@ function loadAppData() {
         job.weekendHourlyWage !== undefined &&
         (!Number.isSafeInteger(job.weekendHourlyWage) || job.weekendHourlyWage < 1)
       ) ||
+      (
+        job.nightRate !== undefined &&
+        job.nightRate !== null &&
+        (
+          typeof job.nightRate.start !== 'string' ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(job.nightRate.start) ||
+          typeof job.nightRate.end !== 'string' ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(job.nightRate.end) ||
+          job.nightRate.start === job.nightRate.end ||
+          !Number.isFinite(job.nightRate.multiplier) ||
+          job.nightRate.multiplier < 1
+        )
+      ) ||
       !Number.isSafeInteger(job.transportationCost) ||
       job.transportationCost < 0
     )

@@ -10,6 +10,11 @@ const jobList = document.getElementById('job-list');
 const jobNameInput = document.getElementById('job-name');
 const jobWeekdayWageInput = document.getElementById('job-weekday-wage');
 const jobWeekendWageInput = document.getElementById('job-weekend-wage');
+const nightRateEnabledInput = document.getElementById('night-rate-enabled');
+const nightRateFields = document.getElementById('night-rate-fields');
+const nightRateStartInput = document.getElementById('night-rate-start');
+const nightRateEndInput = document.getElementById('night-rate-end');
+const nightRateMultiplierInput = document.getElementById('night-rate-multiplier');
 const jobTransportationCostInput = document.getElementById('job-transportation-cost');
 const jobCount = document.getElementById('job-count');
 
@@ -68,7 +73,14 @@ function settingsRenderJobs(jobs) {
     weekendWage.textContent = `土日祝 ${(job.weekendHourlyWage ?? job.hourlyWage).toLocaleString('ja-JP')}円`;
     const transportation = document.createElement('span');
     transportation.textContent = `交通費 ${job.transportationCost.toLocaleString('ja-JP')}円／回`;
-    details.append(name, weekdayWage, weekendWage, transportation);
+    details.append(name, weekdayWage, weekendWage);
+    if (job.nightRate) {
+      const nightRate = document.createElement('span');
+      nightRate.textContent =
+        `${job.nightRate.start}〜${job.nightRate.end} ${job.nightRate.multiplier}倍`;
+      details.appendChild(nightRate);
+    }
+    details.appendChild(transportation);
 
     const actions = document.createElement('div');
     actions.className = 'settings-actions';
@@ -94,6 +106,7 @@ function settingsRenderJobs(jobs) {
 function settingsResetJobForm() {
   editingJobIndex = null;
   jobForm.reset();
+  nightRateFields.disabled = true;
   document.getElementById('job-form-heading').textContent = 'バイト先を追加';
   document.getElementById('job-submit').textContent = '追加';
   document.getElementById('cancel-job-edit').hidden = true;
@@ -136,12 +149,26 @@ jobForm.addEventListener('submit', event => {
   const hourlyWage = Number(jobWeekdayWageInput.value);
   const weekendHourlyWage = Number(jobWeekendWageInput.value);
   const transportationCost = Number(jobTransportationCostInput.value);
+  const nightRate = nightRateEnabledInput.checked
+    ? {
+        start: nightRateStartInput.value,
+        end: nightRateEndInput.value,
+        multiplier: Number(nightRateMultiplierInput.value)
+      }
+    : null;
   if (
     !name ||
     !Number.isSafeInteger(hourlyWage) ||
     hourlyWage < 1 ||
     !Number.isSafeInteger(weekendHourlyWage) ||
     weekendHourlyWage < 1 ||
+    (nightRate && (
+      !nightRate.start ||
+      !nightRate.end ||
+      nightRate.start === nightRate.end ||
+      !Number.isFinite(nightRate.multiplier) ||
+      nightRate.multiplier < 1
+    )) ||
     !Number.isSafeInteger(transportationCost) ||
     transportationCost < 0
   ) {
@@ -154,7 +181,7 @@ jobForm.addEventListener('submit', event => {
     return;
   }
 
-  const job = { name, hourlyWage, weekendHourlyWage, transportationCost };
+  const job = { name, hourlyWage, weekendHourlyWage, nightRate, transportationCost };
   if (editingJobIndex === null) {
     data.jobs.push(job);
   } else if (editingJobIndex >= 0 && editingJobIndex < data.jobs.length) {
@@ -188,6 +215,13 @@ jobList.addEventListener('click', event => {
     jobNameInput.value = job.name;
     jobWeekdayWageInput.value = String(job.hourlyWage);
     jobWeekendWageInput.value = String(job.weekendHourlyWage ?? job.hourlyWage);
+    nightRateEnabledInput.checked = Boolean(job.nightRate);
+    nightRateFields.disabled = !job.nightRate;
+    if (job.nightRate) {
+      nightRateStartInput.value = job.nightRate.start;
+      nightRateEndInput.value = job.nightRate.end;
+      nightRateMultiplierInput.value = String(job.nightRate.multiplier);
+    }
     jobTransportationCostInput.value = String(job.transportationCost);
     document.getElementById('job-form-heading').textContent = 'バイト先を編集';
     document.getElementById('job-submit').textContent = '変更を保存';
@@ -210,6 +244,10 @@ jobList.addEventListener('click', event => {
 });
 
 document.getElementById('cancel-job-edit').addEventListener('click', settingsResetJobForm);
+
+nightRateEnabledInput.addEventListener('change', () => {
+  nightRateFields.disabled = !nightRateEnabledInput.checked;
+});
 
 document.getElementById('clear-app-data').addEventListener('click', () => {
   if (!window.confirm('今年もらった額とバイト先の登録をすべて削除しますか？')) {
