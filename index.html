@@ -17,6 +17,47 @@
     </section>
     <section id="settings" hidden>
       <h1>設定</h1>
+      <p id="settings-message" class="settings-message" role="status" hidden></p>
+
+      <form id="income-form" class="settings-card">
+        <h2>今年もらった給料</h2>
+        <label for="current-year-income">今年もらった額（円）</label>
+        <div class="settings-input-row">
+          <input id="current-year-income" name="currentYearIncome" type="number" min="0" step="1" required>
+          <button type="submit">保存</button>
+        </div>
+      </form>
+
+      <section class="settings-card" aria-labelledby="jobs-heading">
+        <div class="jobs-heading-row">
+          <h2 id="jobs-heading">バイト先</h2>
+          <span id="job-count" class="job-count">0件</span>
+        </div>
+        <ul id="job-list" class="job-list"></ul>
+
+        <form id="job-form">
+          <h3 id="job-form-heading">バイト先を追加</h3>
+          <label for="job-name">バイト先の名前</label>
+          <input id="job-name" name="name" type="text" maxlength="60" required>
+
+          <label for="job-hourly-wage">時給（円）</label>
+          <input id="job-hourly-wage" name="hourlyWage" type="number" min="1" step="1" required>
+
+          <label for="job-transportation-cost">1回あたりの交通費（円）</label>
+          <input id="job-transportation-cost" name="transportationCost" type="number" min="0" step="1" value="0" required>
+
+          <div class="settings-actions">
+            <button id="job-submit" type="submit">追加</button>
+            <button id="cancel-job-edit" type="button" class="secondary-button" hidden>編集をキャンセル</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="settings-card settings-danger-zone">
+        <h2>データ管理</h2>
+        <p>今年もらった額とバイト先の登録を削除します。</p>
+        <button id="clear-app-data" type="button" class="danger-button">データを全部消す</button>
+      </section>
     </section>
   </main>
 
