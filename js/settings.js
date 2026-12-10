@@ -8,7 +8,8 @@ const incomeInput = document.getElementById('current-year-income');
 const jobForm = document.getElementById('job-form');
 const jobList = document.getElementById('job-list');
 const jobNameInput = document.getElementById('job-name');
-const jobHourlyWageInput = document.getElementById('job-hourly-wage');
+const jobWeekdayWageInput = document.getElementById('job-weekday-wage');
+const jobWeekendWageInput = document.getElementById('job-weekend-wage');
 const jobTransportationCostInput = document.getElementById('job-transportation-cost');
 const jobCount = document.getElementById('job-count');
 
@@ -32,6 +33,7 @@ function settingsSaveData(data) {
     saveAppData(data);
     settingsShowMessage('保存しました。', false);
     settingsRenderJobs(data.jobs);
+    homeRender(homeDummy);
     return true;
   } catch (error) {
     settingsShowMessage(`保存できませんでした: ${error.message}`, true);
@@ -60,11 +62,13 @@ function settingsRenderJobs(jobs) {
 
     const name = document.createElement('strong');
     name.textContent = job.name;
-    const wage = document.createElement('span');
-    wage.textContent = `時給 ${job.hourlyWage.toLocaleString('ja-JP')}円`;
+    const weekdayWage = document.createElement('span');
+    weekdayWage.textContent = `平日 ${job.hourlyWage.toLocaleString('ja-JP')}円`;
+    const weekendWage = document.createElement('span');
+    weekendWage.textContent = `土日祝 ${(job.weekendHourlyWage ?? job.hourlyWage).toLocaleString('ja-JP')}円`;
     const transportation = document.createElement('span');
     transportation.textContent = `交通費 ${job.transportationCost.toLocaleString('ja-JP')}円／回`;
-    details.append(name, wage, transportation);
+    details.append(name, weekdayWage, weekendWage, transportation);
 
     const actions = document.createElement('div');
     actions.className = 'settings-actions';
@@ -129,12 +133,15 @@ jobForm.addEventListener('submit', event => {
   }
 
   const name = jobNameInput.value.trim();
-  const hourlyWage = Number(jobHourlyWageInput.value);
+  const hourlyWage = Number(jobWeekdayWageInput.value);
+  const weekendHourlyWage = Number(jobWeekendWageInput.value);
   const transportationCost = Number(jobTransportationCostInput.value);
   if (
     !name ||
     !Number.isSafeInteger(hourlyWage) ||
     hourlyWage < 1 ||
+    !Number.isSafeInteger(weekendHourlyWage) ||
+    weekendHourlyWage < 1 ||
     !Number.isSafeInteger(transportationCost) ||
     transportationCost < 0
   ) {
@@ -147,7 +154,7 @@ jobForm.addEventListener('submit', event => {
     return;
   }
 
-  const job = { name, hourlyWage, transportationCost };
+  const job = { name, hourlyWage, weekendHourlyWage, transportationCost };
   if (editingJobIndex === null) {
     data.jobs.push(job);
   } else if (editingJobIndex >= 0 && editingJobIndex < data.jobs.length) {
@@ -179,7 +186,8 @@ jobList.addEventListener('click', event => {
     const job = data.jobs[index];
     editingJobIndex = index;
     jobNameInput.value = job.name;
-    jobHourlyWageInput.value = String(job.hourlyWage);
+    jobWeekdayWageInput.value = String(job.hourlyWage);
+    jobWeekendWageInput.value = String(job.weekendHourlyWage ?? job.hourlyWage);
     jobTransportationCostInput.value = String(job.transportationCost);
     document.getElementById('job-form-heading').textContent = 'バイト先を編集';
     document.getElementById('job-submit').textContent = '変更を保存';
@@ -212,6 +220,7 @@ document.getElementById('clear-app-data').addEventListener('click', () => {
     clearAppData();
     settingsResetJobForm();
     settingsRender();
+    homeRender(homeDummy);
     settingsShowMessage('保存データを削除しました。', false);
   } catch (error) {
     settingsShowMessage(`データを削除できませんでした: ${error.message}`, true);

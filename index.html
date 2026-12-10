@@ -40,8 +40,11 @@
           <label for="job-name">バイト先の名前</label>
           <input id="job-name" name="name" type="text" maxlength="60" required>
 
-          <label for="job-hourly-wage">時給（円）</label>
-          <input id="job-hourly-wage" name="hourlyWage" type="number" min="1" step="1" required>
+          <label for="job-weekday-wage">平日の時給（円）</label>
+          <input id="job-weekday-wage" name="hourlyWage" type="number" min="1" step="1" required>
+
+          <label for="job-weekend-wage">土日祝の時給（円）</label>
+          <input id="job-weekend-wage" name="weekendHourlyWage" type="number" min="1" step="1" required>
 
           <label for="job-transportation-cost">1回あたりの交通費（円）</label>
           <input id="job-transportation-cost" name="transportationCost" type="number" min="0" step="1" value="0" required>

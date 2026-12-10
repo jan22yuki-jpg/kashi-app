@@ -127,6 +127,28 @@ main {
   list-style: none;
 }
 
+.home-jobs-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-jobs-list li {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.home-jobs-list span {
+  color: #666;
+  font-size: 14px;
+}
+
 .jobs-heading-row {
   display: flex;
   align-items: center;

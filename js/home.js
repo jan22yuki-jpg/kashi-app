@@ -19,6 +19,14 @@ const homeDummy = {
 // データを受け取って、ホームの画面を作る
 function homeRender(data) {
   const yen = n => n.toLocaleString() + '円';   // 519200 → 519,200円
+  let savedJobs = [];
+  let jobsLoadError = '';
+
+  try {
+    savedJobs = loadAppData().jobs;
+  } catch (error) {
+    jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
+  }
 
   const warning = {
     yellow: {
@@ -47,11 +55,40 @@ function homeRender(data) {
     ${warningHtml}
     <h2>今月あと何時間</h2>
     <ul>${hoursHtml}</ul>
+    <h2>登録済みバイト先</h2>
+    <p id="home-jobs-error" class="settings-message settings-error" role="alert" hidden></p>
+    <ul id="home-jobs-list" class="home-jobs-list"></ul>
     <h2>見込み年収</h2>
     <p>${yen(data.expectedIncome)}（上限 ${yen(data.limit)}未満）</p>
     <h2>月ごとの目安</h2>
     <table>${monthlyHtml}</table>
   `;
+
+  const jobsList = document.getElementById('home-jobs-list');
+  if (jobsLoadError) {
+    const errorMessage = document.getElementById('home-jobs-error');
+    errorMessage.textContent = jobsLoadError;
+    errorMessage.hidden = false;
+    return;
+  }
+
+  if (savedJobs.length === 0) {
+    const emptyMessage = document.createElement('li');
+    emptyMessage.textContent = '登録がありません。設定からバイト先を追加できます。';
+    jobsList.appendChild(emptyMessage);
+    return;
+  }
+
+  savedJobs.forEach(job => {
+    const item = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = job.name;
+    const details = document.createElement('span');
+    details.textContent =
+      `平日 ${yen(job.hourlyWage)}・土日祝 ${yen(job.weekendHourlyWage ?? job.hourlyWage)}・交通費 ${yen(job.transportationCost)}／回`;
+    item.append(name, details);
+    jobsList.appendChild(item);
+  });
 }
 
 homeRender(homeDummy);

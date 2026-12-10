@@ -29,6 +29,10 @@ function loadAppData() {
       typeof job.name !== 'string' ||
       !Number.isSafeInteger(job.hourlyWage) ||
       job.hourlyWage < 1 ||
+      (
+        job.weekendHourlyWage !== undefined &&
+        (!Number.isSafeInteger(job.weekendHourlyWage) || job.weekendHourlyWage < 1)
+      ) ||
       !Number.isSafeInteger(job.transportationCost) ||
       job.transportationCost < 0
     )
