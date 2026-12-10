@@ -1,5 +1,303 @@
 // 担当：ゆう
 
+const settingsSection = document.getElementById('settings');
+settingsSection.innerHTML = `
+  <h1>設定</h1>
+  <p id="settings-message" class="settings-message" role="status" hidden></p>
+
+  <form id="income-form" class="settings-card">
+    <h2>今年もらった給料</h2>
+    <label for="current-year-income">今年もらった額（円）</label>
+    <div class="settings-input-row">
+      <input id="current-year-income" name="currentYearIncome" type="number" min="0" step="1" required>
+      <button type="submit">保存</button>
+    </div>
+  </form>
+
+  <div class="settings-card" aria-labelledby="jobs-heading">
+    <div class="jobs-heading-row">
+      <h2 id="jobs-heading">バイト先</h2>
+      <span id="job-count" class="job-count">0件</span>
+    </div>
+    <ul id="job-list" class="job-list"></ul>
+
+    <form id="job-form">
+      <h3 id="job-form-heading">バイト先を追加</h3>
+      <label for="job-name">バイト先の名前</label>
+      <input id="job-name" name="name" type="text" maxlength="60" required>
+
+      <label for="job-weekday-wage">平日の時給（円）</label>
+      <input id="job-weekday-wage" name="hourlyWage" type="number" min="1" step="1" required>
+
+      <label for="job-weekend-wage">土日祝の時給（円）</label>
+      <input id="job-weekend-wage" name="weekendHourlyWage" type="number" min="1" step="1" required>
+
+      <label class="settings-checkbox" for="time-rate-enabled">
+        <input id="time-rate-enabled" type="checkbox">
+        時間帯別の時給を設定する
+      </label>
+      <fieldset id="time-rate-fields" class="time-rate-fields" disabled>
+        <legend>時間帯別の時給</legend>
+        <label for="time-rate-start">開始時刻</label>
+        <input id="time-rate-start" name="timeRateStart" type="time" step="1800" value="22:00" required>
+
+        <label for="time-rate-end">終了時刻</label>
+        <input id="time-rate-end" name="timeRateEnd" type="time" step="1800" value="05:00" required>
+        <p class="field-help">終了時刻が開始時刻より早い場合は、翌日の時刻として扱います。</p>
+
+        <label for="time-rate-weekday-wage">平日の時間帯別時給（円）</label>
+        <input id="time-rate-weekday-wage" name="timeRateWeekdayWage" type="number" min="1" step="1" required>
+
+        <label for="time-rate-weekend-wage">土日祝の時間帯別時給（円）</label>
+        <input id="time-rate-weekend-wage" name="timeRateWeekendWage" type="number" min="1" step="1" required>
+      </fieldset>
+
+      <label for="job-transportation-cost">1回あたりの交通費（円）</label>
+      <input id="job-transportation-cost" name="transportationCost" type="number" min="0" step="1" value="0" required>
+
+      <div class="settings-actions">
+        <button id="job-submit" type="submit">追加</button>
+        <button id="cancel-job-edit" type="button" class="secondary-button" hidden>編集をキャンセル</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="settings-card settings-danger-zone">
+    <h2>データ管理</h2>
+    <p>今年もらった額とバイト先の登録を削除します。</p>
+    <button id="clear-app-data" type="button" class="danger-button">データを全部消す</button>
+  </div>
+`;
+
+const settingsStyles = document.createElement('style');
+settingsStyles.textContent = `
+  .settings-card {
+    margin-bottom: 16px;
+    padding: 16px;
+    border: 1px solid #ddd;
+    border-radius: 12px;
+    background: #fff;
+  }
+  .settings-card h2,
+  .settings-card h3 {
+    margin-top: 0;
+  }
+  .settings-card label {
+    display: block;
+    margin: 12px 0 6px;
+    font-weight: bold;
+  }
+  .settings-card label.settings-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .settings-card label.settings-checkbox input {
+    width: auto;
+    min-height: auto;
+  }
+  .time-rate-fields {
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+  }
+  .time-rate-fields legend {
+    padding: 0 6px;
+    font-weight: bold;
+  }
+  .field-help {
+    margin: 6px 0 12px;
+    color: #666;
+    font-size: 14px;
+  }
+  .settings-card input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 42px;
+    padding: 8px;
+    border: 1px solid #aaa;
+    border-radius: 6px;
+    font: inherit;
+  }
+  .settings-input-row {
+    display: flex;
+    gap: 8px;
+  }
+  .settings-input-row input {
+    flex: 1;
+  }
+  .settings-card button {
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: #1a73e8;
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+  }
+  .settings-card button.secondary-button {
+    border: 1px solid #aaa;
+    background: #fff;
+    color: #333;
+  }
+  .settings-card button.danger-button {
+    background: #b71c1c;
+  }
+  .settings-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .job-list {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .jobs-heading-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .job-count {
+    color: #666;
+    font-size: 14px;
+  }
+  .job-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid #eee;
+    border-radius: 8px;
+  }
+  .job-details {
+    display: grid;
+    gap: 4px;
+  }
+  .job-empty,
+  .job-details span,
+  .settings-danger-zone p {
+    color: #666;
+  }
+  .settings-message {
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: #e8f5e9;
+    color: #1b5e20;
+  }
+  .settings-message.settings-error {
+    background: #ffebee;
+    color: #b71c1c;
+  }
+  @media (max-width: 480px) {
+    .job-item {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+  }
+`;
+document.head.appendChild(settingsStyles);
+
+const APP_DATA_KEY = 'kashi-app-data';
+
+function loadAppData() {
+  const savedData = localStorage.getItem(APP_DATA_KEY);
+  if (savedData === null) {
+    return { currentYearIncome: 0, jobs: [] };
+  }
+
+  let data;
+  try {
+    data = JSON.parse(savedData);
+  } catch (error) {
+    throw new Error('保存データを読み込めません。データが壊れている可能性があります。', { cause: error });
+  }
+
+  if (data && Array.isArray(data.jobs)) {
+    data.jobs = data.jobs.map(job => {
+      if (!job) return job;
+
+      if (job.timeRate && job.timeRate.weekdayHourlyWage === undefined) {
+        const oldWage = job.timeRate.hourlyWage;
+        if (!Number.isSafeInteger(oldWage) || oldWage < 1) {
+          throw new Error('以前の時間帯別時給設定を読み込めません。設定を確認してください。');
+        }
+        job.timeRate.weekdayHourlyWage = oldWage;
+        job.timeRate.weekendHourlyWage = oldWage;
+        delete job.timeRate.hourlyWage;
+      }
+
+      if (job.nightRate && job.timeRate === undefined) {
+        const { start, end, multiplier } = job.nightRate;
+        if (!Number.isFinite(multiplier) || multiplier < 1 || !Number.isSafeInteger(job.hourlyWage)) {
+          throw new Error('以前の時間帯別時給設定を読み込めません。設定を確認してください。');
+        }
+        job.timeRate = {
+          start,
+          end,
+          weekdayHourlyWage: Math.round(job.hourlyWage * multiplier),
+          weekendHourlyWage: Math.round((job.weekendHourlyWage ?? job.hourlyWage) * multiplier)
+        };
+        delete job.nightRate;
+      }
+      return job;
+    });
+  }
+
+  const invalidData =
+    data === null ||
+    typeof data !== 'object' ||
+    !Number.isSafeInteger(data.currentYearIncome) ||
+    data.currentYearIncome < 0 ||
+    !Array.isArray(data.jobs) ||
+    data.jobs.some(job =>
+      !job ||
+      typeof job.name !== 'string' ||
+      !Number.isSafeInteger(job.hourlyWage) ||
+      job.hourlyWage < 1 ||
+      (
+        job.weekendHourlyWage !== undefined &&
+        (!Number.isSafeInteger(job.weekendHourlyWage) || job.weekendHourlyWage < 1)
+      ) ||
+      (
+        job.timeRate !== undefined &&
+        job.timeRate !== null &&
+        (
+          typeof job.timeRate.start !== 'string' ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(job.timeRate.start) ||
+          typeof job.timeRate.end !== 'string' ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(job.timeRate.end) ||
+          job.timeRate.start === job.timeRate.end ||
+          !Number.isSafeInteger(job.timeRate.weekdayHourlyWage) ||
+          job.timeRate.weekdayHourlyWage < 1 ||
+          !Number.isSafeInteger(job.timeRate.weekendHourlyWage) ||
+          job.timeRate.weekendHourlyWage < 1
+        )
+      ) ||
+      !Number.isSafeInteger(job.transportationCost) ||
+      job.transportationCost < 0
+    );
+  if (invalidData) {
+    throw new Error('保存データの形式が正しくありません。');
+  }
+  return data;
+}
+
+function saveAppData(data) {
+  localStorage.setItem(APP_DATA_KEY, JSON.stringify(data));
+}
+
+function clearAppData() {
+  localStorage.removeItem(APP_DATA_KEY);
+}
+
 let editingJobIndex = null;
 
 const settingsMessage = document.getElementById('settings-message');
@@ -10,11 +308,12 @@ const jobList = document.getElementById('job-list');
 const jobNameInput = document.getElementById('job-name');
 const jobWeekdayWageInput = document.getElementById('job-weekday-wage');
 const jobWeekendWageInput = document.getElementById('job-weekend-wage');
-const nightRateEnabledInput = document.getElementById('night-rate-enabled');
-const nightRateFields = document.getElementById('night-rate-fields');
-const nightRateStartInput = document.getElementById('night-rate-start');
-const nightRateEndInput = document.getElementById('night-rate-end');
-const nightRateMultiplierInput = document.getElementById('night-rate-multiplier');
+const timeRateEnabledInput = document.getElementById('time-rate-enabled');
+const timeRateFields = document.getElementById('time-rate-fields');
+const timeRateStartInput = document.getElementById('time-rate-start');
+const timeRateEndInput = document.getElementById('time-rate-end');
+const timeRateWeekdayWageInput = document.getElementById('time-rate-weekday-wage');
+const timeRateWeekendWageInput = document.getElementById('time-rate-weekend-wage');
 const jobTransportationCostInput = document.getElementById('job-transportation-cost');
 const jobCount = document.getElementById('job-count');
 
@@ -74,11 +373,13 @@ function settingsRenderJobs(jobs) {
     const transportation = document.createElement('span');
     transportation.textContent = `交通費 ${job.transportationCost.toLocaleString('ja-JP')}円／回`;
     details.append(name, weekdayWage, weekendWage);
-    if (job.nightRate) {
-      const nightRate = document.createElement('span');
-      nightRate.textContent =
-        `${job.nightRate.start}〜${job.nightRate.end} ${job.nightRate.multiplier}倍`;
-      details.appendChild(nightRate);
+    if (job.timeRate) {
+      const timeRate = document.createElement('span');
+      timeRate.textContent =
+        `${job.timeRate.start}〜${job.timeRate.end} ` +
+        `平日 ${job.timeRate.weekdayHourlyWage.toLocaleString('ja-JP')}円 / ` +
+        `土日祝 ${job.timeRate.weekendHourlyWage.toLocaleString('ja-JP')}円`;
+      details.appendChild(timeRate);
     }
     details.appendChild(transportation);
 
@@ -106,7 +407,7 @@ function settingsRenderJobs(jobs) {
 function settingsResetJobForm() {
   editingJobIndex = null;
   jobForm.reset();
-  nightRateFields.disabled = true;
+  timeRateFields.disabled = true;
   document.getElementById('job-form-heading').textContent = 'バイト先を追加';
   document.getElementById('job-submit').textContent = '追加';
   document.getElementById('cancel-job-edit').hidden = true;
@@ -149,11 +450,12 @@ jobForm.addEventListener('submit', event => {
   const hourlyWage = Number(jobWeekdayWageInput.value);
   const weekendHourlyWage = Number(jobWeekendWageInput.value);
   const transportationCost = Number(jobTransportationCostInput.value);
-  const nightRate = nightRateEnabledInput.checked
+  const timeRate = timeRateEnabledInput.checked
     ? {
-        start: nightRateStartInput.value,
-        end: nightRateEndInput.value,
-        multiplier: Number(nightRateMultiplierInput.value)
+        start: timeRateStartInput.value,
+        end: timeRateEndInput.value,
+      weekdayHourlyWage: Number(timeRateWeekdayWageInput.value),
+      weekendHourlyWage: Number(timeRateWeekendWageInput.value)
       }
     : null;
   if (
@@ -162,12 +464,14 @@ jobForm.addEventListener('submit', event => {
     hourlyWage < 1 ||
     !Number.isSafeInteger(weekendHourlyWage) ||
     weekendHourlyWage < 1 ||
-    (nightRate && (
-      !nightRate.start ||
-      !nightRate.end ||
-      nightRate.start === nightRate.end ||
-      !Number.isFinite(nightRate.multiplier) ||
-      nightRate.multiplier < 1
+    (timeRate && (
+      !timeRate.start ||
+      !timeRate.end ||
+      timeRate.start === timeRate.end ||
+      !Number.isSafeInteger(timeRate.weekdayHourlyWage) ||
+      timeRate.weekdayHourlyWage < 1 ||
+      !Number.isSafeInteger(timeRate.weekendHourlyWage) ||
+      timeRate.weekendHourlyWage < 1
     )) ||
     !Number.isSafeInteger(transportationCost) ||
     transportationCost < 0
@@ -181,7 +485,7 @@ jobForm.addEventListener('submit', event => {
     return;
   }
 
-  const job = { name, hourlyWage, weekendHourlyWage, nightRate, transportationCost };
+  const job = { name, hourlyWage, weekendHourlyWage, timeRate, transportationCost };
   if (editingJobIndex === null) {
     data.jobs.push(job);
   } else if (editingJobIndex >= 0 && editingJobIndex < data.jobs.length) {
@@ -215,12 +519,13 @@ jobList.addEventListener('click', event => {
     jobNameInput.value = job.name;
     jobWeekdayWageInput.value = String(job.hourlyWage);
     jobWeekendWageInput.value = String(job.weekendHourlyWage ?? job.hourlyWage);
-    nightRateEnabledInput.checked = Boolean(job.nightRate);
-    nightRateFields.disabled = !job.nightRate;
-    if (job.nightRate) {
-      nightRateStartInput.value = job.nightRate.start;
-      nightRateEndInput.value = job.nightRate.end;
-      nightRateMultiplierInput.value = String(job.nightRate.multiplier);
+    timeRateEnabledInput.checked = Boolean(job.timeRate);
+    timeRateFields.disabled = !job.timeRate;
+    if (job.timeRate) {
+      timeRateStartInput.value = job.timeRate.start;
+      timeRateEndInput.value = job.timeRate.end;
+      timeRateWeekdayWageInput.value = String(job.timeRate.weekdayHourlyWage);
+      timeRateWeekendWageInput.value = String(job.timeRate.weekendHourlyWage);
     }
     jobTransportationCostInput.value = String(job.transportationCost);
     document.getElementById('job-form-heading').textContent = 'バイト先を編集';
@@ -245,8 +550,8 @@ jobList.addEventListener('click', event => {
 
 document.getElementById('cancel-job-edit').addEventListener('click', settingsResetJobForm);
 
-nightRateEnabledInput.addEventListener('change', () => {
-  nightRateFields.disabled = !nightRateEnabledInput.checked;
+timeRateEnabledInput.addEventListener('change', () => {
+  timeRateFields.disabled = !timeRateEnabledInput.checked;
 });
 
 document.getElementById('clear-app-data').addEventListener('click', () => {
@@ -267,3 +572,4 @@ document.getElementById('clear-app-data').addEventListener('click', () => {
 
 document.querySelector('[data-tab="settings"]').addEventListener('click', settingsRender);
 settingsRender();
+homeRender(homeDummy);

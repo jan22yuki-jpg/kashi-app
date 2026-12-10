@@ -2,7 +2,7 @@
 
 // 押されたタブの画面だけを表示する
 function showTab(name) {
-  document.querySelectorAll('main > section').forEach(sec => {
+  document.querySelectorAll('main section').forEach(sec => {
     sec.hidden = (sec.id !== name);
   });
   document.querySelectorAll('.tabs button').forEach(btn => {

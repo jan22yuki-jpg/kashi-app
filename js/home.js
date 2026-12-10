@@ -1,5 +1,59 @@
 // 担当：ゆう
 
+const homeStyles = document.createElement('style');
+homeStyles.textContent = `
+  .warning {
+    margin: 0 0 16px;
+    padding: 12px 16px;
+    border: 1px solid;
+    border-radius: 8px;
+    font-weight: bold;
+  }
+  .warning-yellow {
+    border-color: #e6b800;
+    background: #fff8d6;
+    color: #705600;
+  }
+  .warning-red {
+    border-color: #c62828;
+    background: #ffebee;
+    color: #b71c1c;
+  }
+  .home-jobs-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .home-jobs-list li {
+    display: grid;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: #fff;
+  }
+  .home-jobs-list span {
+    color: #666;
+    font-size: 14px;
+  }
+`;
+document.head.appendChild(homeStyles);
+
+// 8時間を超えた分は、休憩を除いた勤務時間に対して1.25倍で計算する。
+function calcShift(shift, wage) {
+  if (!Number.isInteger(wage) || wage <= 0) {
+    throw new Error(`時給は1以上の整数（円）で入れてください: ${wage}`);
+  }
+
+  const workMinutes = calcWorkMinutes(shift.start, shift.end, shift.breakMinutes ?? 0);
+  const regularMinutes = Math.min(workMinutes, 8 * 60);
+  const overtimeMinutes = Math.max(0, workMinutes - 8 * 60);
+  const pay = Math.floor((regularMinutes * wage + overtimeMinutes * wage * 1.25) / 60);
+  return { workMinutes, workHours: workMinutes / 60, pay };
+}
+
 // 仮の数字（あとで calc.js の計算結果に入れ替える）
 const homeDummy = {
   warning: 'yellow',       // 'none'＝なし、'yellow'＝黄、'red'＝赤
@@ -86,13 +140,12 @@ function homeRender(data) {
     const details = document.createElement('span');
     details.textContent =
       `平日 ${yen(job.hourlyWage)}・土日祝 ${yen(job.weekendHourlyWage ?? job.hourlyWage)}` +
-      (job.nightRate
-        ? `・${job.nightRate.start}〜${job.nightRate.end}は${job.nightRate.multiplier}倍`
+      (job.timeRate
+        ? `・${job.timeRate.start}〜${job.timeRate.end} 平日 ${yen(job.timeRate.weekdayHourlyWage)}` +
+          ` / 土日祝 ${yen(job.timeRate.weekendHourlyWage)}`
         : '') +
       `・交通費 ${yen(job.transportationCost)}／回`;
     item.append(name, details);
     jobsList.appendChild(item);
   });
 }
-
-homeRender(homeDummy);

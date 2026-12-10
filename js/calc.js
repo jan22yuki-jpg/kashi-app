@@ -62,7 +62,6 @@ function calcWorkMinutes(start, end, breakMinutes = 0) {
  * 1回のシフトの勤務時間と日給を出す。
  * shift: { start: "22:00", end: "2:00", breakMinutes: 30 }
  * wage : 時給（円）
- * 戻り値: { workMinutes: 210, workHours: 3.5, pay: 3850 }
  * 日給 = 勤務時間 × 時給（1円未満は切り捨て）。交通費はここでは足さない。
  */
 function calcShift(shift, wage) {
