@@ -27,7 +27,9 @@ settingsSection.innerHTML = `
     </div>
     <ul id="job-list" class="job-list"></ul>
 
-    <form id="job-form">
+    <button id="job-form-toggle" type="button" class="secondary-button"
+      aria-expanded="false" aria-controls="job-form">バイト先追加</button>
+    <form id="job-form" hidden>
       <h3 id="job-form-heading">バイト先を追加</h3>
       <label for="job-name">バイト先の名前</label>
       <input id="job-name" name="name" type="text" maxlength="60" autocomplete="organization" required>
@@ -416,6 +418,7 @@ const incomeForm = document.getElementById('income-form');
 const incomeInput = document.getElementById('current-year-income');
 const otherIncomeInput = document.getElementById('other-income');
 const jobForm = document.getElementById('job-form');
+const jobFormToggle = document.getElementById('job-form-toggle');
 const jobList = document.getElementById('job-list');
 const jobNameInput = document.getElementById('job-name');
 const jobWeekdayWageInput = document.getElementById('job-weekday-wage');
@@ -540,12 +543,19 @@ function settingsRenderJobs(jobs) {
 function settingsResetJobForm() {
   editingJobIndex = null;
   jobForm.reset();
+  settingsSetJobFormOpen(false);
   jobWeekendWageInput.disabled = false;
   timeRateWeekendWageInput.disabled = false;
   timeRateFields.disabled = true;
   document.getElementById('job-form-heading').textContent = 'バイト先を追加';
   document.getElementById('job-submit').textContent = '追加';
   document.getElementById('cancel-job-edit').hidden = true;
+}
+
+function settingsSetJobFormOpen(isOpen) {
+  jobForm.hidden = !isOpen;
+  jobFormToggle.setAttribute('aria-expanded', String(isOpen));
+  jobFormToggle.textContent = isOpen ? 'フォームを閉じる' : 'バイト先追加';
 }
 
 function settingsRender() {
@@ -558,6 +568,14 @@ function settingsRender() {
   otherIncomeInput.value = String(data.otherIncome);
   settingsRenderJobs(data.jobs);
 }
+
+jobFormToggle.addEventListener('click', () => {
+  const isOpen = jobForm.hidden;
+  settingsSetJobFormOpen(isOpen);
+  if (isOpen) {
+    jobNameInput.focus();
+  }
+});
 
 incomeForm.addEventListener('submit', event => {
   event.preventDefault();
@@ -718,6 +736,7 @@ jobList.addEventListener('click', event => {
     document.getElementById('job-form-heading').textContent = 'バイト先を編集';
     document.getElementById('job-submit').textContent = '変更を保存';
     document.getElementById('cancel-job-edit').hidden = false;
+    settingsSetJobFormOpen(true);
     jobNameInput.focus();
     return;
   }

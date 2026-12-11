@@ -168,15 +168,6 @@ homeStyles.textContent = `
     justify-content: space-between;
     gap: 12px;
   }
-  .home-sample-badge {
-    padding: 3px 7px;
-    border: 1px solid #d5d9de;
-    border-radius: 3px;
-    background: #f5f6f7;
-    color: #505a66;
-    font-size: 12px;
-    font-weight: bold;
-  }
   .home-month-progress-track {
     height: 12px;
     overflow: hidden;
@@ -303,17 +294,13 @@ document.head.appendChild(homeStyles);
 
 // 仮の数字（あとで calc.js の計算結果に入れ替える）
 const homeDummy = {
-  warning: 'yellow',       // 'none'＝なし、'yellow'＝黄、'red'＝赤
+  warning: 'none',         // 'none'＝なし、'yellow'＝黄、'red'＝赤
   expectedIncome: 519200,  // 見込み年収（円）
   limit: 1360000,          // 上限（円）
-  monthProgress: {         // 仮データ（シフト実績の保存後に置き換える）
-    earned: 42000,
-    target: 115607
-  },
+  monthProgress: null,
   monthly: Array.from({ length: 12 }, (_, index) => ({
-    month: `${index + 1}月`,
-    target: 115607
-  })) // 月ごとの目安（円・仮データ）
+    month: `${index + 1}月`
+  }))
 };
 
 // データを受け取って、ホームの画面を作る
@@ -341,8 +328,9 @@ function homeRender(data) {
   const circleLength = 2 * Math.PI * 88;
   const circleOffset = circleLength * (1 - visibleRatio);
   const remainingIncome = Math.max(limit - totalIncome, 0);
-  const monthTarget = data.monthProgress.target;
-  const monthEarned = data.monthProgress.earned;
+  const monthProgress = data.monthProgress;
+  const monthTarget = monthProgress ? monthProgress.target : 0;
+  const monthEarned = monthProgress ? monthProgress.earned : 0;
   const monthRatio = monthTarget > 0 ? monthEarned / monthTarget : 0;
   const monthBarPercent = Math.min(Math.max(monthRatio * 100, 0), 100);
   const monthPercent = Math.round(monthRatio * 100);
@@ -368,15 +356,33 @@ function homeRender(data) {
     ? `<p class="warning ${warning.className}" role="alert">⚠ ${warning.message}</p>`
     : '';
 
-  const monthlyHtml = data.monthly
-    .map((m, index) => `<tr${index >= 3 ? ' hidden' : ''}><td>${m.month}</td><td>${yen(m.target)}</td></tr>`)
+  const monthlyRowsHtml = data.monthly
+    .map((m, index) => `<tr${index >= 3 ? ' hidden' : ''}><td>${m.month}</td><td>${Number.isFinite(m.target) ? yen(m.target) : '円'}</td></tr>`)
     .join('');
+  const monthlyHtml = data.monthly.length > 0
+    ? `<table class="home-monthly-table"><tbody id="home-monthly-table-body">${monthlyRowsHtml}</tbody></table>
+      ${data.monthly.length > 3
+        ? `<button id="home-monthly-toggle" class="home-monthly-toggle"
+            type="button" aria-expanded="false" aria-controls="home-monthly-table-body">残りの月を表示</button>`
+        : ''}`
+    : '<p class="home-month-progress-note">シフトを入力すると月ごとの目安が表示されます。</p>';
+  const monthProgressHtml = monthProgress
+    ? `<div class="home-month-progress-track" role="progressbar"
+        aria-label="${monthName}の目安に対する達成率"
+        aria-valuemin="0" aria-valuemax="100" aria-valuenow="${monthPercent}">
+        <div class="home-month-progress-fill" style="width: ${monthBarPercent}%"></div>
+      </div>
+      <p class="home-month-progress-values">
+        <strong>${yen(monthEarned)}</strong>
+        <span>目安 ${yen(monthTarget)}（${monthPercent}%）</span>
+      </p>`
+    : '<p class="home-month-progress-note">シフトを入力すると今月の達成状況が表示されます。</p>';
 
   document.getElementById('home').innerHTML = `
     <div class="home-dashboard">
       <h1>ホーム</h1>
       ${warningHtml}
-      <p class="home-data-note">今年の収入合計は設定した給料とその他の収入です。見込み年収・残り時間・月の達成状況は仮データです。</p>
+      <p class="home-data-note">今年の収入合計は設定した給料とその他の収入です。見込み年収・残り時間は仮データです。月ごとの金額はシフト入力後に表示します。</p>
       <div class="home-primary-grid">
         <section class="home-income-card" aria-labelledby="home-income-heading">
           <h2 id="home-income-heading">今年の収入</h2>
@@ -416,18 +422,8 @@ function homeRender(data) {
       <section class="home-section">
         <div class="home-month-progress-heading">
           <h2>${monthName}の達成状況</h2>
-          <span class="home-sample-badge">仮データ</span>
         </div>
-        <div class="home-month-progress-track" role="progressbar"
-          aria-label="${monthName}の目安に対する達成率"
-          aria-valuemin="0" aria-valuemax="100" aria-valuenow="${monthPercent}">
-          <div class="home-month-progress-fill" style="width: ${monthBarPercent}%"></div>
-        </div>
-        <p class="home-month-progress-values">
-          <strong>${yen(monthEarned)}</strong>
-          <span>目安 ${yen(monthTarget)}（${monthPercent}%）</span>
-        </p>
-        <p class="home-month-progress-note">シフト実績と計算結果が連携されるまで、実際の金額ではありません。</p>
+        ${monthProgressHtml}
       </section>
 
       <section class="home-section">
@@ -438,23 +434,23 @@ function homeRender(data) {
 
       <section class="home-section">
         <h2>月ごとの目安</h2>
-        <table class="home-monthly-table"><tbody id="home-monthly-table-body">${monthlyHtml}</tbody></table>
-        <button id="home-monthly-toggle" class="home-monthly-toggle"
-          type="button" aria-expanded="false" aria-controls="home-monthly-table-body">残りの月を表示</button>
+        ${monthlyHtml}
       </section>
     </div>
   `;
 
   const monthlyRows = document.querySelectorAll('#home-monthly-table-body tr');
   const monthlyToggle = document.getElementById('home-monthly-toggle');
-  monthlyToggle.addEventListener('click', () => {
-    const isExpanded = monthlyToggle.getAttribute('aria-expanded') === 'true';
-    monthlyRows.forEach((row, index) => {
-      if (index >= 3) row.hidden = isExpanded;
+  if (monthlyToggle) {
+    monthlyToggle.addEventListener('click', () => {
+      const isExpanded = monthlyToggle.getAttribute('aria-expanded') === 'true';
+      monthlyRows.forEach((row, index) => {
+        if (index >= 3) row.hidden = isExpanded;
+      });
+      monthlyToggle.setAttribute('aria-expanded', String(!isExpanded));
+      monthlyToggle.textContent = isExpanded ? '残りの月を表示' : '閉じる';
     });
-    monthlyToggle.setAttribute('aria-expanded', String(!isExpanded));
-    monthlyToggle.textContent = isExpanded ? '残りの月を表示' : '閉じる';
-  });
+  }
 
   const jobsList = document.getElementById('home-jobs-list');
   const hoursList = document.getElementById('home-hours-list');
