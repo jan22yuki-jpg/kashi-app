@@ -3,11 +3,12 @@
 const homeStyles = document.createElement('style');
 homeStyles.textContent = `
   .warning {
-    margin: 0 0 16px;
-    padding: 12px 16px;
+    margin: 0 0 14px;
+    padding: 10px 12px;
     border: 1px solid;
-    border-radius: 8px;
-    font-weight: bold;
+    border-radius: 4px;
+    font-weight: 600;
+    line-height: 1.5;
   }
   .warning-yellow {
     border-color: #e6b800;
@@ -19,43 +20,58 @@ homeStyles.textContent = `
     background: #ffebee;
     color: #b71c1c;
   }
+  .home-data-note {
+    margin: 0 0 16px;
+    padding: 8px 10px;
+    border-left: 3px solid #9aa8b8;
+    background: #f5f6f7;
+    color: #505a66;
+    font-size: 14px;
+    line-height: 1.6;
+  }
   .home-dashboard {
     max-width: 900px;
     margin: 0 auto;
+    color: #252a30;
+    line-height: 1.55;
   }
   .home-dashboard h1 {
     margin: 0 0 16px;
+    color: #252a30;
+    font-size: clamp(26px, 5vw, 32px);
   }
   .home-primary-grid {
     display: grid;
-    grid-template-columns: minmax(280px, 1.2fr) minmax(240px, 0.8fr);
-    gap: 16px;
+    grid-template-columns: minmax(280px, 1.15fr) minmax(240px, 0.85fr);
+    gap: 14px;
     align-items: stretch;
   }
   .home-income-card,
   .home-summary-card,
   .home-section {
     padding: 18px;
-    border: 1px solid #e1e5eb;
-    border-radius: 14px;
+    border: 1px solid #d8dce1;
+    border-radius: 5px;
     background: #fff;
-    box-shadow: 0 2px 8px rgba(20, 38, 63, 0.05);
   }
   .home-income-card {
     display: grid;
     justify-items: center;
     align-content: center;
     text-align: center;
+    min-height: 300px;
   }
   .home-income-card h2,
   .home-summary-card h2,
   .home-section h2 {
-    margin: 0 0 14px;
+    margin: 0 0 16px;
+    color: #303740;
     font-size: 18px;
+    line-height: 1.4;
   }
   .home-income-chart {
     position: relative;
-    width: min(100%, 280px);
+    width: min(100%, 290px);
     aspect-ratio: 1;
   }
   .home-income-ring {
@@ -69,12 +85,18 @@ homeStyles.textContent = `
     stroke-width: 18;
   }
   .home-income-ring-track {
-    stroke: #e8edf5;
+    stroke: #e2e5e8;
   }
   .home-income-ring-progress {
     stroke: #3478d4;
     stroke-linecap: round;
     transition: stroke-dashoffset 350ms ease;
+  }
+  .home-income-ring-progress.is-near-limit {
+    stroke: #d99716;
+  }
+  .home-income-ring-progress.is-over-limit {
+    stroke: #c62828;
   }
   .home-income-chart-center {
     position: absolute;
@@ -83,40 +105,62 @@ homeStyles.textContent = `
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 8px;
   }
   .home-income-chart-center span {
     color: #667085;
-    font-size: 14px;
+    font-size: 15px;
   }
   .home-income-chart-center strong {
-    color: #17365d;
-    font-size: clamp(24px, 5vw, 34px);
+    color: #273746;
+    font-size: clamp(25px, 5vw, 36px);
     line-height: 1.1;
   }
   .home-income-progress {
-    margin: 8px 0 0;
+    margin: 10px 0 0;
     color: #475467;
+    font-weight: 600;
+  }
+  .home-income-breakdown {
+    margin: 6px 0 0;
+    color: #667085;
+    font-size: 13px;
   }
   .home-side-column {
     display: grid;
-    gap: 16px;
+    gap: 14px;
+  }
+  .home-summary-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 130px;
+  }
+  .home-summary-card h2 {
+    margin-bottom: 8px;
   }
   .home-summary-card strong {
-    color: #17365d;
-    font-size: 24px;
+    color: #273746;
+    font-size: clamp(24px, 4vw, 30px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
   .home-summary-card p {
-    margin: 8px 0 0;
+    margin: 6px 0 0;
     color: #667085;
+    font-size: 14px;
   }
   .home-hours-list {
-    margin: 0;
-    padding-left: 20px;
-    line-height: 1.8;
+    display: grid;
+    gap: 6px;
+    margin: 8px 0 0;
+    padding: 0;
+    color: #475467;
+    font-size: 14px;
+    list-style: none;
   }
   .home-section {
-    margin-top: 16px;
+    margin-top: 14px;
   }
   .home-month-progress-heading {
     display: flex;
@@ -125,15 +169,16 @@ homeStyles.textContent = `
     gap: 12px;
   }
   .home-sample-badge {
-    padding: 4px 8px;
-    border-radius: 999px;
-    background: #fff3d6;
-    color: #805c00;
+    padding: 3px 7px;
+    border: 1px solid #d5d9de;
+    border-radius: 3px;
+    background: #f5f6f7;
+    color: #505a66;
     font-size: 12px;
     font-weight: bold;
   }
   .home-month-progress-track {
-    height: 16px;
+    height: 12px;
     overflow: hidden;
     border-radius: 999px;
     background: #e8edf5;
@@ -141,35 +186,56 @@ homeStyles.textContent = `
   .home-month-progress-fill {
     height: 100%;
     border-radius: inherit;
-    background: #4a9b70;
+    background: #587a68;
     transition: width 350ms ease;
   }
   .home-month-progress-values {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    margin: 10px 0 0;
+    margin: 12px 0 0;
     color: #475467;
+    align-items: baseline;
   }
   .home-month-progress-values strong {
-    color: #17365d;
+    color: #273746;
     font-size: 18px;
   }
   .home-month-progress-note {
-    margin: 10px 0 0;
+    margin: 12px 0 0;
     color: #667085;
     font-size: 13px;
+    line-height: 1.5;
   }
   .home-monthly-table {
     width: 100%;
     border-collapse: collapse;
   }
   .home-monthly-table td {
-    padding: 9px 4px;
+    padding: 12px 8px;
     border-bottom: 1px solid #edf0f4;
+  }
+  .home-monthly-table tr:last-child td {
+    border-bottom: 0;
+  }
+  .home-monthly-table tr:nth-child(even) {
+    background: #f8fafc;
   }
   .home-monthly-table td:last-child {
     text-align: right;
+  }
+  .home-monthly-toggle {
+    margin-top: 12px;
+    padding: 8px 12px;
+    border: 1px solid #cbd2d9;
+    border-radius: 4px;
+    background: #fff;
+    color: #303740;
+    font: inherit;
+    cursor: pointer;
+  }
+  .home-monthly-toggle:hover {
+    background: #f5f6f7;
   }
   .home-jobs-list {
     display: grid;
@@ -180,25 +246,56 @@ homeStyles.textContent = `
   }
   .home-jobs-list li {
     display: grid;
-    gap: 4px;
-    padding: 12px;
-    border: 1px solid #ddd;
-    border-radius: 8px;
+    gap: 6px;
+    padding: 11px 8px;
+    border-bottom: 1px solid #e0e3e6;
     background: #fff;
   }
   .home-jobs-list span {
-    color: #666;
+    color: #596579;
     font-size: 14px;
+    line-height: 1.5;
   }
   @media (max-width: 640px) {
+    .home-dashboard {
+      padding: 0 2px;
+    }
     .home-primary-grid {
       grid-template-columns: 1fr;
+      gap: 12px;
     }
     .home-income-card {
+      min-height: auto;
       padding: 16px 12px;
     }
     .home-income-chart {
       width: min(100%, 250px);
+    }
+    .home-side-column {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .home-summary-card,
+    .home-section {
+      padding: 16px;
+    }
+    .home-summary-card {
+      min-height: 145px;
+    }
+    .home-summary-card strong {
+      font-size: clamp(20px, 6vw, 26px);
+    }
+    .home-month-progress-values {
+      flex-direction: column;
+      gap: 4px;
+    }
+  }
+  @media (max-width: 380px) {
+    .home-side-column {
+      grid-template-columns: 1fr;
+    }
+    .home-summary-card {
+      min-height: auto;
     }
   }
 `;
@@ -207,21 +304,16 @@ document.head.appendChild(homeStyles);
 // 仮の数字（あとで calc.js の計算結果に入れ替える）
 const homeDummy = {
   warning: 'yellow',       // 'none'＝なし、'yellow'＝黄、'red'＝赤
-  hoursLeft: [             // 今月あと何時間（バイト先ごと）
-    { name: 'バイト先A', hours: 96.0 },
-    { name: 'バイト先B', hours: 85.0 }
-  ],
   expectedIncome: 519200,  // 見込み年収（円）
-  limit: 1500000,          // 上限（円）
+  limit: 1360000,          // 上限（円）
   monthProgress: {         // 仮データ（シフト実績の保存後に置き換える）
     earned: 42000,
     target: 115607
   },
-  monthly: [               // 月ごとの目安（円）
-    { month: '1月', target: 115607 },
-    { month: '2月', target: 115607 },
-    { month: '3月', target: 115607 }
-  ]
+  monthly: Array.from({ length: 12 }, (_, index) => ({
+    month: `${index + 1}月`,
+    target: 115607
+  })) // 月ごとの目安（円・仮データ）
 };
 
 // データを受け取って、ホームの画面を作る
@@ -229,29 +321,37 @@ function homeRender(data) {
   const yen = n => n.toLocaleString() + '円';   // 519200 → 519,200円
   let savedJobs = [];
   let currentYearIncome = 0;
+  let otherIncome = 0;
   let jobsLoadError = '';
 
   try {
     const savedData = loadAppData();
     savedJobs = savedData.jobs;
     currentYearIncome = savedData.currentYearIncome;
+    otherIncome = savedData.otherIncome ?? 0;
   } catch (error) {
     jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
   }
 
+  const totalIncome = currentYearIncome + otherIncome;
   const limit = data.limit;
-  const ratio = limit > 0 ? currentYearIncome / limit : 0;
+  const ratio = limit > 0 ? totalIncome / limit : 0;
   const visibleRatio = Math.min(Math.max(ratio, 0), 1);
   const progressPercent = Math.round(ratio * 100);
   const circleLength = 2 * Math.PI * 88;
   const circleOffset = circleLength * (1 - visibleRatio);
-  const remainingIncome = Math.max(limit - currentYearIncome, 0);
+  const remainingIncome = Math.max(limit - totalIncome, 0);
   const monthTarget = data.monthProgress.target;
   const monthEarned = data.monthProgress.earned;
   const monthRatio = monthTarget > 0 ? monthEarned / monthTarget : 0;
   const monthBarPercent = Math.min(Math.max(monthRatio * 100, 0), 100);
   const monthPercent = Math.round(monthRatio * 100);
   const monthName = `${new Date().getMonth() + 1}月`;
+  const incomeProgressClass = ratio >= 1
+    ? 'is-over-limit'
+    : ratio >= 0.8
+      ? 'is-near-limit'
+      : '';
 
   const warning = {
     yellow: {
@@ -268,49 +368,47 @@ function homeRender(data) {
     ? `<p class="warning ${warning.className}" role="alert">⚠ ${warning.message}</p>`
     : '';
 
-  const hoursHtml = data.hoursLeft
-    .map(job => `<li>${job.name}：あと ${job.hours} 時間</li>`)
-    .join('');
-
   const monthlyHtml = data.monthly
-    .map(m => `<tr><td>${m.month}</td><td>${yen(m.target)}</td></tr>`)
+    .map((m, index) => `<tr${index >= 3 ? ' hidden' : ''}><td>${m.month}</td><td>${yen(m.target)}</td></tr>`)
     .join('');
 
   document.getElementById('home').innerHTML = `
     <div class="home-dashboard">
       <h1>ホーム</h1>
       ${warningHtml}
+      <p class="home-data-note">今年の収入合計は設定した給料とその他の収入です。見込み年収・残り時間・月の達成状況は仮データです。</p>
       <div class="home-primary-grid">
         <section class="home-income-card" aria-labelledby="home-income-heading">
           <h2 id="home-income-heading">今年の収入</h2>
-          <div class="home-income-chart" role="img" aria-label="今年もらった額 ${yen(currentYearIncome)}、上限 ${yen(limit)}、上限の${progressPercent}パーセント">
+          <div class="home-income-chart" role="img" aria-label="今年の収入合計 ${yen(totalIncome)}、上限 ${yen(limit)}、上限の${progressPercent}パーセント">
             <svg class="home-income-ring" viewBox="0 0 240 240" aria-hidden="true">
               <circle class="home-income-ring-track" cx="120" cy="120" r="88"></circle>
-              <circle class="home-income-ring-progress" cx="120" cy="120" r="88"
+              <circle class="home-income-ring-progress ${incomeProgressClass}" cx="120" cy="120" r="88"
                 stroke-dasharray="${circleLength}"
                 stroke-dashoffset="${circleOffset}"
                 transform="rotate(-90 120 120)"></circle>
             </svg>
             <div class="home-income-chart-center">
-              <span>今年もらった額</span>
-              <strong>${yen(currentYearIncome)}</strong>
+              <span>今年の収入合計</span>
+              <strong>${yen(totalIncome)}</strong>
               <span>上限 ${yen(limit)}</span>
             </div>
           </div>
           <p class="home-income-progress">上限の ${progressPercent}%</p>
+          <p class="home-income-breakdown">給料 ${yen(currentYearIncome)} ＋ その他 ${yen(otherIncome)}</p>
         </section>
 
         <div class="home-side-column">
           <section class="home-summary-card">
             <h2>見込み年収</h2>
             <strong>${yen(data.expectedIncome)}</strong>
-            <p>上限 ${yen(limit)}</p>
+            <p>仮の計算値・上限 ${yen(limit)}</p>
           </section>
           <section class="home-summary-card">
             <h2>上限まで</h2>
             <strong>${yen(remainingIncome)}</strong>
-            <p>今月あと何時間</p>
-            <ul class="home-hours-list">${hoursHtml}</ul>
+            <p>今月あと何時間（職場ごと）</p>
+            <ul id="home-hours-list" class="home-hours-list"></ul>
           </section>
         </div>
       </div>
@@ -329,7 +427,7 @@ function homeRender(data) {
           <strong>${yen(monthEarned)}</strong>
           <span>目安 ${yen(monthTarget)}（${monthPercent}%）</span>
         </p>
-        <p class="home-month-progress-note">シフト実績が保存できるようになったら、実際の金額に切り替えます。</p>
+        <p class="home-month-progress-note">シフト実績と計算結果が連携されるまで、実際の金額ではありません。</p>
       </section>
 
       <section class="home-section">
@@ -340,16 +438,33 @@ function homeRender(data) {
 
       <section class="home-section">
         <h2>月ごとの目安</h2>
-        <table class="home-monthly-table"><tbody>${monthlyHtml}</tbody></table>
+        <table class="home-monthly-table"><tbody id="home-monthly-table-body">${monthlyHtml}</tbody></table>
+        <button id="home-monthly-toggle" class="home-monthly-toggle"
+          type="button" aria-expanded="false" aria-controls="home-monthly-table-body">残りの月を表示</button>
       </section>
     </div>
   `;
 
+  const monthlyRows = document.querySelectorAll('#home-monthly-table-body tr');
+  const monthlyToggle = document.getElementById('home-monthly-toggle');
+  monthlyToggle.addEventListener('click', () => {
+    const isExpanded = monthlyToggle.getAttribute('aria-expanded') === 'true';
+    monthlyRows.forEach((row, index) => {
+      if (index >= 3) row.hidden = isExpanded;
+    });
+    monthlyToggle.setAttribute('aria-expanded', String(!isExpanded));
+    monthlyToggle.textContent = isExpanded ? '残りの月を表示' : '閉じる';
+  });
+
   const jobsList = document.getElementById('home-jobs-list');
+  const hoursList = document.getElementById('home-hours-list');
   if (jobsLoadError) {
     const errorMessage = document.getElementById('home-jobs-error');
     errorMessage.textContent = jobsLoadError;
     errorMessage.hidden = false;
+    const hoursError = document.createElement('li');
+    hoursError.textContent = 'バイト先を読み込めません。設定を確認してください。';
+    hoursList.appendChild(hoursError);
     return;
   }
 
@@ -357,10 +472,17 @@ function homeRender(data) {
     const emptyMessage = document.createElement('li');
     emptyMessage.textContent = '登録がありません。設定からバイト先を追加できます。';
     jobsList.appendChild(emptyMessage);
+    const emptyHours = document.createElement('li');
+    emptyHours.textContent = '設定からバイト先を登録してください。';
+    hoursList.appendChild(emptyHours);
     return;
   }
 
   savedJobs.forEach(job => {
+    const hoursItem = document.createElement('li');
+    hoursItem.textContent = `${job.name}：シフト連携後に表示`;
+    hoursList.appendChild(hoursItem);
+
     const item = document.createElement('li');
     const name = document.createElement('strong');
     name.textContent = job.name;
