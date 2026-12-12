@@ -32,4 +32,14 @@ main {
   color: #1a73e8;
   font-weight: bold;
 }
+/* 開発用ボタンの帯 */
+#devTools {
+  background: #fff8e1;
+  border-bottom: 1px solid #f0d78c;
+  padding: 8px 16px;
+  font-size: 13px;
+}
 
+#devTools button {
+  margin-left: 8px;
+}
