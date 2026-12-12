@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!-- 担当：山形 -->
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>計算のテスト｜バイト代アプリ</title>
+  <style>
+    body { font-family: sans-serif; margin: 16px; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #f3f3f3; }
+    .ok { color: #1e8e3e; font-weight: bold; }
+    .ng { color: #d93025; font-weight: bold; }
+    .error { color: #d93025; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>計算のテスト結果</h1>
+  <p id="summary">テストを実行しています…</p>
+  <table>
+    <thead>
+      <tr><th>結果</th><th>担当</th><th>テスト名</th><th>正解</th><th>実際の値</th></tr>
+    </thead>
+    <tbody id="results"></tbody>
+  </table>
+
+  <!-- ① テストを登録する仕組み -->
+  <script>
+    const testList = [];
+    function test(owner, name, fn) {
+      testList.push({ owner, name, fn });
+    }
+  </script>
+
+  <!-- ② 確かめる計算のファイル -->
+  <script src="js/calc.js"></script>
+  <script src="js/target.js"></script>
+
+  <!-- ③ テストのファイル（計算の2人が書く） -->
+  <script src="test/test-calc.js"></script>
+  <script src="test/test-target.js"></script>
+
+  <!-- ④ 登録されたテストを全部実行して、表に並べる -->
+  <script>
+    const testShow = v => (typeof v === 'string' ? v : JSON.stringify(v));
+    const testRows = document.getElementById('results');
+    let testOkCount = 0;
+
+    testList.forEach(t => {
+      let expected = '', actual = '', ok = false, error = '';
+      try {
+        const r = t.fn();
+        expected = r.expected;
+        actual = r.actual;
+        ok = JSON.stringify(expected) === JSON.stringify(actual);
+      } catch (e) {
+        error = e.message;   // 関数がまだない、などのエラー
+      }
+      if (ok) testOkCount++;
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="${ok ? 'ok' : 'ng'}">${ok ? '○' : '×'}</td>
+        <td>${t.owner}</td>
+        <td>${t.name}</td>
+        <td>${error ? '' : testShow(expected)}</td>
+        <td>${error ? `<span class="error">エラー：${error}</span>` : testShow(actual)}</td>
+      `;
+      testRows.appendChild(tr);
+    });
+
+    document.getElementById('summary').textContent =
+      `${testList.length}個中 ${testOkCount}個が○`;
+  </script>
+</body>
+</html>
