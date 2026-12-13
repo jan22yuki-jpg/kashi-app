@@ -297,6 +297,10 @@ calendarStyles.textContent = `
     border: 1px solid #d8dce1;
     border-radius: 4px;
   }
+  .calendar-shift-actions {
+    display: grid;
+    gap: 6px;
+  }
   .calendar-shift-edit-item button {
     min-height: 40px;
   }
@@ -363,7 +367,7 @@ function calRender() {
       } else {
         const dateKey =
           `${calYear}-${String(calMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const shifts = shiftByDate.get(dateKey) || [];
+        const shifts = (shiftByDate.get(dateKey) || []).sort(calendarCompareStart);
         const shiftHtml = shifts.length
           ? `<span class="calendar-shift-list">${shifts.map(shift => {
               const name = calendarGetJobName(shift.jobId);
@@ -510,13 +514,19 @@ function calRender() {
     }
 
     const data = loadData();
-    data.shifts.push({
+    const shift = {
       date: calendarSelectedDate,
       start: startInput.value,
       end: endInput.value,
       breakMin: Number(breakInput.value),
       jobId: jobSelect.value
-    });
+    };
+    if (calendarEditingIndex === null) {
+      data.shifts.push(shift);
+    } else {
+      // 編集中のシフトを置き換える（ほかの項目は残す）
+      data.shifts[calendarEditingIndex] = { ...data.shifts[calendarEditingIndex], ...shift };
+    }
     saveData(data);
     calendarCloseShiftSheet();
     calRender();
@@ -540,6 +550,7 @@ function calRender() {
 }
  
 let calendarSelectedDate = null;
+let calendarEditingIndex = null;   // 編集中のシフト（新規登録なら null）
 
 // 入れない期間は loadData() の blockedPeriods に {start, end} の形で保存する
 function calendarLoadPeriods() {
@@ -616,6 +627,11 @@ function calendarSetupPeriods() {
     item.append(text, deleteButton);
     list.appendChild(item);
   });
+}
+
+// 開始時刻が早い順に並べる（'9:00' の形でも正しく比べる）
+function calendarCompareStart(a, b) {
+  return String(a.start).padStart(5, '0').localeCompare(String(b.start).padStart(5, '0'));
 }
 
 function calendarEscapeHtml(value) {
@@ -711,6 +727,8 @@ function calendarFormatPay(pay) {
 
 function calendarOpenShiftSheet(dateKey) {
   calendarSelectedDate = dateKey;
+  calendarEditingIndex = null;
+  document.querySelector('#calendar-shift-form [type="submit"]').textContent = '保存';
   const backdrop = document.getElementById('calendar-sheet-backdrop');
   const title = document.getElementById('calendar-sheet-title');
   const jobSelect = document.getElementById('calendar-job');
@@ -751,6 +769,7 @@ function calendarOpenShiftSheet(dateKey) {
   data.shifts
     .map((shift, index) => ({ shift, index }))
     .filter(({ shift }) => shift.date === dateKey)
+    .sort((a, b) => calendarCompareStart(a.shift, b.shift))
     .forEach(({ shift, index }) => {
       const item = document.createElement('div');
       item.className = 'calendar-shift-edit-item';
@@ -769,7 +788,26 @@ function calendarOpenShiftSheet(dateKey) {
         calendarCloseShiftSheet();
         calRender();
       });
-      item.append(text, deleteButton);
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'secondary';
+      editButton.textContent = '編集';
+      editButton.addEventListener('click', () => {
+        calendarEditingIndex = index;
+        jobSelect.value = String(shift.jobId);
+        startInput.value = shift.start;
+        endInput.value = shift.end;
+        endInput.setCustomValidity('');
+        document.getElementById('calendar-break').value = String(shift.breakMin ?? 0);
+        title.textContent = `${year}年${month}月${day}日のシフトを編集`;
+        document.querySelector('#calendar-shift-form [type="submit"]').textContent = '変更を保存';
+        startInput.focus();
+        backdrop.querySelector('.calendar-sheet').scrollTop = 0;
+      });
+      const actions = document.createElement('div');
+      actions.className = 'calendar-shift-actions';
+      actions.append(editButton, deleteButton);
+      item.append(text, actions);
       editList.appendChild(item);
     });
 
