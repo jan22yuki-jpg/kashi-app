@@ -1,5 +1,14 @@
 // 担当：たくみ
-// 計算②：目安と警告（月の重み、月ごとの目安の配り直し、今月あと何時間、警告）
+// 計算②：目安と警告
+//   手順1：月の重み（その年に支給され、入れない期間でない日の割合）
+//   手順2：targetMonthly（月ごとの目安の配り直し）
+//   手順3：targetHoursLeft（今月あと何時間：実質時給・0.5時間切り捨て・バイト先ごと）
+//   手順4：targetWarning（黄：月の目安超過、赤：見込み年収が上限以上）
+//   手順5：test/test-target.js でテスト検証
+
+// ============================================================
+// 共通道具：日付・締め日/給料日・シフト金額・勤務時間の解決
+// ============================================================
 
 function parseTargetDate(dateStr) {
   const [y, m, d] = String(dateStr).split("-").map(Number);
@@ -34,7 +43,13 @@ function normalizeCutoffOrPayday(val, fallback) {
 }
 
 function normalizePaymentTiming(val) {
-  if (val === 0 || val === "0" || val === "current" || val === "当月" || val === "当月払い") {
+  if (
+    val === 0 ||
+    val === "0" ||
+    val === "current" ||
+    val === "当月" ||
+    val === "当月払い"
+  ) {
     return "current";
   }
   return "next";
@@ -50,7 +65,9 @@ function resolveTargetPayDate(workDateStr, job) {
     paymentTiming:
       job.payMonth !== undefined
         ? normalizePaymentTiming(job.payMonth)
-        : normalizePaymentTiming(job.paymentTiming ?? job.payTiming ?? job.timing),
+        : normalizePaymentTiming(
+            job.paymentTiming ?? job.payTiming ?? job.timing
+          ),
     payday: normalizeCutoffOrPayday(
       job.payday ?? job.payDay ?? job.paymentDay,
       25
@@ -100,7 +117,9 @@ function resolveTargetPayDate(workDateStr, job) {
       ? maxPayDay
       : Math.min(Number(normalizedJob.payday), maxPayDay);
 
-  return formatTargetDate(new Date(payYM.year, payYM.month - 1, actualPayDay));
+  return formatTargetDate(
+    new Date(payYM.year, payYM.month - 1, actualPayDay)
+  );
 }
 
 function resolveTargetWorkHours(shift) {
@@ -120,8 +139,12 @@ function resolveTargetWorkHours(shift) {
     );
   }
 
-  const [sh, sm] = String(shift.startTime ?? shift.start ?? "09:00").split(":").map(Number);
-  const [eh, em] = String(shift.endTime ?? shift.end ?? "17:00").split(":").map(Number);
+  const [sh, sm] = String(shift.startTime ?? shift.start ?? "09:00")
+    .split(":")
+    .map(Number);
+  const [eh, em] = String(shift.endTime ?? shift.end ?? "17:00")
+    .split(":")
+    .map(Number);
   let startMin = sh * 60 + sm;
   let endMin = eh * 60 + em;
   if (endMin <= startMin) endMin += 24 * 60;
@@ -173,9 +196,23 @@ function resolveTargetShiftIncome(shift, job) {
     }
   }
   const dayPay = resolveTargetDayPay(shift, job);
-  const transport = Number(shift.transportFee ?? job.transport ?? job.transportFee ?? 0);
+  const transport = Number(
+    shift.transportFee ?? job.transport ?? job.transportFee ?? 0
+  );
   return dayPay + transport;
 }
+
+function floorTargetHalfHour(hours) {
+  return Math.floor(Math.max(0, hours) * 2) / 2;
+}
+
+function getDefaultTodayStr() {
+  return formatTargetDate(new Date());
+}
+
+// ============================================================
+// 手順1：月の重み（その年に支給され、入れない期間でない日の割合）
+// ============================================================
 
 function getTargetBlockedDateSet(blockedPeriods = []) {
   const set = new Set();
@@ -186,14 +223,24 @@ function getTargetBlockedDateSet(blockedPeriods = []) {
 
     const start = parseTargetDate(startStr);
     const end = parseTargetDate(endStr);
-    for (let cur = new Date(start); cur <= end; cur.setDate(cur.getDate() + 1)) {
+    for (
+      let cur = new Date(start);
+      cur <= end;
+      cur.setDate(cur.getDate() + 1)
+    ) {
       set.add(formatTargetDate(cur));
     }
   }
   return set;
 }
 
-function calcTargetMonthWeight(year, month1Based, jobs, targetYear, blockedSet) {
+function calcTargetMonthWeight(
+  year,
+  month1Based,
+  jobs,
+  targetYear,
+  blockedSet
+) {
   const totalDays = getTargetDaysInMonth(year, month1Based);
   if (!jobs || jobs.length === 0) return 0;
 
@@ -212,12 +259,27 @@ function calcTargetMonthWeight(year, month1Based, jobs, targetYear, blockedSet) 
   return validDays / totalDays;
 }
 
-function floorTargetHalfHour(hours) {
-  return Math.floor(Math.max(0, hours) * 2) / 2;
+function resolveJobTargetYear(
+  job,
+  todayDate,
+  remainingDatesInMonth,
+  blockedSet,
+  fallbackYear
+) {
+  const workableDate =
+    remainingDatesInMonth.find((ds) => !blockedSet.has(ds)) ||
+    formatTargetDate(todayDate);
+  const payday = resolveTargetPayDate(workableDate, job);
+  const payYear = Number(payday.slice(0, 4));
+  return Number.isFinite(payYear) ? payYear : fallbackYear;
 }
 
-function computeTargetCore(data = {}, todayStr) {
-  const today = todayStr || data.today || "2027-04-01";
+// ============================================================
+// 指定した対象年（targetYear）の1年分の目安・警告を計算するコア
+// ============================================================
+
+function computeTargetForYear(data = {}, todayStr, explicitTargetYear) {
+  const today = todayStr || data.today || getDefaultTodayStr();
   const todayDate = parseTargetDate(today);
   const currentYear = todayDate.getFullYear();
   const currentMonth = todayDate.getMonth() + 1;
@@ -245,7 +307,6 @@ function computeTargetCore(data = {}, todayStr) {
       ? rawLimit - 1
       : rawLimit;
 
-  // settings.paidSoFar / settings.paidInputDate を最優先で読む
   const paidAmountSoFar = Number(
     settings.paidSoFar ??
       data.paidAmountSoFar ??
@@ -261,7 +322,8 @@ function computeTargetCore(data = {}, todayStr) {
 
   const jobs = data.jobs ?? data.workplaces ?? [];
   const shifts = data.shifts ?? [];
-  const blockedPeriods = data.blockedPeriods ?? data.unavailablePeriods ?? [];
+  const blockedPeriods =
+    data.blockedPeriods ?? data.unavailablePeriods ?? [];
   const blockedSet = getTargetBlockedDateSet(blockedPeriods);
 
   const jobMap = new Map(
@@ -303,58 +365,65 @@ function computeTargetCore(data = {}, todayStr) {
     .filter(Boolean);
 
   const isAfterInputDate = (payday) =>
-    paidAmountDate === null || paidAmountDate === undefined || payday > paidAmountDate;
+    paidAmountDate === null ||
+    paidAmountDate === undefined ||
+    payday > paidAmountDate;
 
-  const hasRemainingThisYear = normalizedShifts.some(
-    (s) => s.payYear === currentYear && isAfterInputDate(s.payday)
-  );
-  const targetYear = hasRemainingThisYear
-    ? currentYear
-    : Math.min(currentYear, earliestYear);
+  // 1-1. 対象年：今日の勤務の給料日がいちばん早い年（ルールどおり）
+  const targetYear =
+    explicitTargetYear ?? (jobs.length > 0 ? earliestYear : currentYear);
+
+  // 1-2. 今年もらった額：入力日の年が対象年より前なら、対象年の年収には入れない
+  const paidYear = paidAmountDate
+    ? Number(String(paidAmountDate).slice(0, 4))
+    : targetYear;
+  const paidForTarget = paidYear < targetYear ? 0 : paidAmountSoFar;
 
   const estimatedAnnualIncome =
-    paidAmountSoFar +
+    paidForTarget +
     normalizedShifts
       .filter((s) => s.payYear === targetYear && isAfterInputDate(s.payday))
       .reduce((sum, s) => sum + s.amount, 0);
 
+  // --- [手順1 続き] 1-3. 月の一覧を「今年の1月〜対象年の12月」で作る ---
   const months = [];
-  for (let m = 1; m <= 12; m++) {
-    const weight = calcTargetMonthWeight(
-      targetYear,
-      m,
-      jobs,
-      targetYear,
-      blockedSet
-    );
-    const registeredAmount = normalizedShifts
-      .filter(
-        (s) =>
-          s.workYear === targetYear &&
-          s.workMonth === m &&
-          s.payYear === targetYear &&
-          isAfterInputDate(s.payday)
-      )
-      .reduce((sum, s) => sum + s.amount, 0);
+  for (let y = currentYear; y <= targetYear; y++) {
+    for (let m = 1; m <= 12; m++) {
+      const weight = calcTargetMonthWeight(y, m, jobs, targetYear, blockedSet);
+      const registeredAmount = normalizedShifts
+        .filter(
+          (s) =>
+            s.workYear === y &&
+            s.workMonth === m &&
+            s.payYear === targetYear &&
+            isAfterInputDate(s.payday)
+        )
+        .reduce((sum, s) => sum + s.amount, 0);
 
-    months.push({
-      year: targetYear,
-      month: m,
-      weight,
-      registeredAmount,
-      isTargetMonth:
-        (targetYear > currentYear ||
-          (targetYear === currentYear && m >= currentMonth)) &&
-        weight > 0,
-    });
+      const isFromThisMonth =
+        y > currentYear || (y === currentYear && m >= currentMonth);
+
+      months.push({
+        year: y,
+        month: m,
+        weight,
+        registeredAmount,
+        isTargetMonth: isFromThisMonth && weight > 0,
+      });
+    }
   }
 
+  const findMonth = (y, m) =>
+    months.find((x) => x.year === y && x.month === m);
+
+  // --- [手順2] 月ごとの目安の配り直し（目安を超えた月を除いて残りを配る） ---
   const fixedAmount =
-    paidAmountSoFar +
+    paidForTarget +
     normalizedShifts
       .filter((s) => {
-        if (s.payYear !== targetYear || !isAfterInputDate(s.payday)) return false;
-        const mInfo = months.find((m) => m.month === s.workMonth);
+        if (s.payYear !== targetYear || !isAfterInputDate(s.payday))
+          return false;
+        const mInfo = findMonth(s.workYear, s.workMonth);
         const isPastMonth =
           s.workYear < currentYear ||
           (s.workYear === currentYear && s.workMonth < currentMonth);
@@ -368,18 +437,24 @@ function computeTargetCore(data = {}, todayStr) {
 
   let u = 0;
   const overMonths = new Set();
+  const ymKey = (m) => `${m.year}-${m.month}`;
 
   if (targetMonths.length > 0 && availableBudget > 0) {
     while (true) {
-      const activeMonths = targetMonths.filter((m) => !overMonths.has(m.month));
-      const activeWeightSum = activeMonths.reduce((sum, m) => sum + m.weight, 0);
+      const activeMonths = targetMonths.filter(
+        (m) => !overMonths.has(ymKey(m))
+      );
+      const activeWeightSum = activeMonths.reduce(
+        (sum, m) => sum + m.weight,
+        0
+      );
       if (activeWeightSum <= 0) {
         u = 0;
         break;
       }
 
       const overAmountSum = targetMonths
-        .filter((m) => overMonths.has(m.month))
+        .filter((m) => overMonths.has(ymKey(m)))
         .reduce((sum, m) => sum + m.registeredAmount, 0);
 
       u = Math.max(0, (availableBudget - overAmountSum) / activeWeightSum);
@@ -388,7 +463,7 @@ function computeTargetCore(data = {}, todayStr) {
       for (const m of activeMonths) {
         const tentative = Math.floor(u * m.weight);
         if (m.registeredAmount > tentative) {
-          overMonths.add(m.month);
+          overMonths.add(ymKey(m));
           hasNewOver = true;
         }
       }
@@ -396,77 +471,44 @@ function computeTargetCore(data = {}, todayStr) {
     }
   }
 
+  const targetOf = (info) =>
+    !info || !info.isTargetMonth || availableBudget <= 0
+      ? 0
+      : Math.max(0, Math.floor(u * info.weight));
+
+  const monthList = months
+    .filter((m) => m.isTargetMonth)
+    .map((m) => ({
+      ...m,
+      target: targetOf(m),
+    }));
+
   const monthlyTargets = {};
   for (let m = 1; m <= 12; m++) {
-    const info = months.find((x) => x.month === m);
-    if (!info || !info.isTargetMonth || availableBudget <= 0) {
-      monthlyTargets[m] = 0;
-    } else {
-      monthlyTargets[m] = Math.max(0, Math.floor(u * info.weight));
-    }
+    monthlyTargets[m] = targetOf(findMonth(targetYear, m));
   }
 
-  const currentMonthInfo =
-    targetYear === currentYear
-      ? months.find((m) => m.month === currentMonth)
-      : null;
-
-  let allRemainingDaysBlocked = false;
-  if (currentMonthInfo) {
-    const daysInCur = getTargetDaysInMonth(currentYear, currentMonth);
-    let remDays = 0;
-    let remBlocked = 0;
-    for (let d = todayDate.getDate(); d <= daysInCur; d++) {
-      remDays++;
-      const ds = formatTargetDate(new Date(currentYear, currentMonth - 1, d));
-      if (blockedSet.has(ds)) remBlocked++;
-    }
-    if (remDays > 0 && remDays === remBlocked) {
-      allRemainingDaysBlocked = true;
-    }
-  }
-
-  const currentMonthTarget = currentMonthInfo ? monthlyTargets[currentMonth] : 0;
+  const currentMonthInfo = findMonth(currentYear, currentMonth);
+  const currentMonthTarget = targetOf(currentMonthInfo);
   const currentMonthRegistered = currentMonthInfo
     ? currentMonthInfo.registeredAmount
     : 0;
-  const remainingYen = Math.max(0, currentMonthTarget - currentMonthRegistered);
+  const remainingYen = Math.max(
+    0,
+    currentMonthTarget - currentMonthRegistered
+  );
 
-  const hoursLeftByJob = jobs.map((job, idx) => {
-    const jobId = job.id ?? job.jobId ?? `job-${idx}`;
-    const jobShifts = normalizedShifts.filter((s) => s.jobId === jobId);
-    const avgHours =
-      jobShifts.length > 0
-        ? jobShifts.reduce((sum, s) => sum + s.workHours, 0) / jobShifts.length
-        : 5;
-    const transport = Number(job.transport ?? job.transportFee ?? 0);
-    const baseWage = Number(job.money ?? job.hourlyWage ?? 0);
-    const effectiveHourlyWage =
-      baseWage + (avgHours > 0 ? transport / avgHours : 0);
-
-    const hours =
-      allRemainingDaysBlocked || effectiveHourlyWage <= 0
-        ? 0
-        : floorTargetHalfHour(remainingYen / effectiveHourlyWage);
-
-    return {
-      jobId,
-      jobName: job.name ?? jobId,
-      effectiveHourlyWage,
-      remainingYen,
-      hours,
-      isBlockedAllRemainingDays: allRemainingDaysBlocked,
-    };
-  });
-
+  // --- [手順4] 警告（黄：月の目安を超えた、赤：見込み年収が上限以上） ---
   const yellowAlerts = [];
   for (const m of targetMonths) {
-    const target = monthlyTargets[m.month];
+    const target = targetOf(m);
     if (m.registeredAmount > target) {
       const excessYen = m.registeredAmount - target;
-      const otherTargetMonths = targetMonths.filter((x) => x.month !== m.month);
+      const otherTargetMonths = targetMonths.filter(
+        (x) => ymKey(x) !== ymKey(m)
+      );
       const loweredTarget =
-        otherTargetMonths.length > 0 ? monthlyTargets[otherTargetMonths[0].month] : 0;
+        otherTargetMonths.length > 0 ? targetOf(otherTargetMonths[0]) : 0;
 
       yellowAlerts.push({
         month: m.month,
@@ -477,9 +519,10 @@ function computeTargetCore(data = {}, todayStr) {
     }
   }
 
+  // 直し方2：赤の警告の超過額は rawLimit（150万円）との差にする
   let redAlert = null;
   if (estimatedAnnualIncome > effectiveLimit) {
-    const excessYen = estimatedAnnualIncome - effectiveLimit;
+    const excessYen = estimatedAnnualIncome - rawLimit;
     redAlert = {
       excessYen,
       message: `今のシフトだと、上限を${excessYen.toLocaleString()}円超える見込みです`,
@@ -499,26 +542,132 @@ function computeTargetCore(data = {}, todayStr) {
     estimatedAnnualIncome,
     months,
     monthlyTargets,
+    monthList,
     currentMonth: currentMonthInfo ? currentMonth : null,
-    allRemainingDaysBlocked,
     remainingYen,
-    hoursLeftByJob,
+    normalizedShifts,
+    blockedSet,
+    isAfterInputDate,
     warningLevel,
     yellowAlerts,
     redAlert,
   };
 }
 
-function targetMonthly(data, today) {
-  return computeTargetCore(data, today).monthlyTargets;
+// ============================================================
+// メイン統合：案A「バイト先ごとに年を分ける」
+// ============================================================
+
+function computeTargetCore(data = {}, todayStr) {
+  const today = todayStr || data.today || getDefaultTodayStr();
+  const todayDate = parseTargetDate(today);
+  const currentYear = todayDate.getFullYear();
+  const currentMonth = todayDate.getMonth() + 1;
+
+  const jobs = data.jobs ?? data.workplaces ?? [];
+  const blockedPeriods =
+    data.blockedPeriods ?? data.unavailablePeriods ?? [];
+  const blockedSet = getTargetBlockedDateSet(blockedPeriods);
+
+  const remainingDatesInMonth = [];
+  const daysInCur = getTargetDaysInMonth(currentYear, currentMonth);
+  let remBlocked = 0;
+  for (let d = todayDate.getDate(); d <= daysInCur; d++) {
+    const ds = formatTargetDate(new Date(currentYear, currentMonth - 1, d));
+    remainingDatesInMonth.push(ds);
+    if (blockedSet.has(ds)) remBlocked++;
+  }
+  const allRemainingDaysBlocked =
+    remainingDatesInMonth.length > 0 &&
+    remainingDatesInMonth.length === remBlocked;
+
+  const baseCore = computeTargetForYear(data, today);
+  const yearCoreCache = new Map([[baseCore.targetYear, baseCore]]);
+
+  const getYearCore = (yr) => {
+    if (!yearCoreCache.has(yr)) {
+      yearCoreCache.set(yr, computeTargetForYear(data, today, yr));
+    }
+    return yearCoreCache.get(yr);
+  };
+
+  // --- [手順3] 今月あと何時間（バイト先ごとに年を分けて算出） ---
+  const hoursLeftByJob = jobs.map((job, idx) => {
+    const jobId = job.id ?? job.jobId ?? `job-${idx}`;
+    const jobTargetYear = resolveJobTargetYear(
+      job,
+      todayDate,
+      remainingDatesInMonth,
+      blockedSet,
+      baseCore.targetYear
+    );
+    const jobCore = getYearCore(jobTargetYear);
+
+    const jobShifts = jobCore.normalizedShifts.filter(
+      (s) => s.jobId === jobId
+    );
+    const avgHours =
+      jobShifts.length > 0
+        ? jobShifts.reduce((sum, s) => sum + s.workHours, 0) / jobShifts.length
+        : 5;
+    const transport = Number(job.transport ?? job.transportFee ?? 0);
+    const baseWage = Number(job.money ?? job.hourlyWage ?? 0);
+    const effectiveHourlyWage =
+      baseWage + (avgHours > 0 ? transport / avgHours : 0);
+
+    const hasTargetYearPaydayLeft = remainingDatesInMonth.some((ds) => {
+      if (blockedSet.has(ds)) return false;
+      const payday = resolveTargetPayDate(ds, job);
+      return (
+        Number(payday.slice(0, 4)) === jobTargetYear &&
+        jobCore.isAfterInputDate(payday)
+      );
+    });
+
+    const remainingYen = jobCore.remainingYen;
+    const hours =
+      allRemainingDaysBlocked ||
+      !hasTargetYearPaydayLeft ||
+      effectiveHourlyWage <= 0
+        ? 0
+        : floorTargetHalfHour(remainingYen / effectiveHourlyWage);
+
+    return {
+      jobId,
+      jobName: job.name ?? jobId,
+      targetYear: jobTargetYear,
+      effectiveHourlyWage,
+      remainingYen,
+      hours,
+      isBlockedAllRemainingDays: allRemainingDaysBlocked,
+      hasCurrentYearPaydayLeft: hasTargetYearPaydayLeft,
+    };
+  });
+
+  return {
+    ...baseCore,
+    allRemainingDaysBlocked,
+    hoursLeftByJob,
+  };
 }
 
+// ============================================================
+// 公開API（手順2・手順3・手順4 のエントリーポイント）
+// ============================================================
+
+// 手順2：月ごとの目安
+function targetMonthly(data, today, targetYear) {
+  return computeTargetForYear(data, today, targetYear).monthlyTargets;
+}
+
+// 手順3：今月あと何時間（バイト先ごとに支給年で算出）
 function targetHoursLeft(data, today) {
   return computeTargetCore(data, today).hoursLeftByJob;
 }
 
-function targetWarning(data, today) {
-  const core = computeTargetCore(data, today);
+// 手順4：警告（黄・赤・なし）
+function targetWarning(data, today, targetYear) {
+  const core = computeTargetForYear(data, today, targetYear);
   return {
     level: core.warningLevel,
     yellow: core.yellowAlerts,
@@ -526,12 +675,14 @@ function targetWarning(data, today) {
   };
 }
 
+// 手順5：テスト（test/test-target.js）および Node.js からの利用用エクスポート
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     targetMonthly,
     targetHoursLeft,
     targetWarning,
     computeTargetCore,
+    computeTargetForYear,
     calcTargetMonthWeight,
     resolveTargetPayDate,
   };
