@@ -150,6 +150,21 @@ homeStyles.textContent = `
     color: #667085;
     font-size: 14px;
   }
+  .home-estimate-year-label {
+    margin: 0 0 4px;
+    color: #667085;
+    font-size: 13px;
+  }
+  .home-estimate-year {
+    width: fit-content;
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 1px solid #b9c0c8;
+    border-radius: 4px;
+    background: #fff;
+    color: #303740;
+    font: inherit;
+  }
   .home-hours-list {
     display: grid;
     gap: 6px;
@@ -302,6 +317,8 @@ const homeDummy = {
   }))
 };
 
+let homeSelectedYear = new Date().getFullYear();
+
 // データを受け取って、ホームの画面を作る
 function homeRender(data) {
   const yen = n => n.toLocaleString() + '円';   // 519200 → 519,200円
@@ -309,6 +326,8 @@ function homeRender(data) {
   let currentYearIncome = 0;
   let otherIncome = 0;
   let expectedIncome = 0;
+  let expectedIncomeError = '';
+  let selectedYearShiftIncome = 0;
   let jobsLoadError = '';
 
   try {
@@ -349,19 +368,77 @@ function homeRender(data) {
 
   try {
     const savedData = loadData();
-    expectedIncome = calcExpectedIncome(savedData, new Date().getFullYear());
+    let jobs = savedJobs.length > 0 ? savedJobs : (savedData.jobs ?? []);
+    let legacyJobs = [];
+    try {
+      const legacy = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
+      if (legacy && Array.isArray(legacy.jobs)) {
+        legacyJobs = legacy.jobs
+          .map((job, index) => ({
+            id: job.id ?? `settings-${index}-${job.name}`,
+            name: job.name,
+            money: job.money ?? job.hourlyWage,
+            closing: job.closing ?? 'end',
+            payMonth: job.payMonth ?? 1,
+            payDay: job.payDay ?? 'end',
+            transport: job.transport ?? job.transportationCost ?? 0
+          }))
+          .filter(job =>
+            typeof job.name === 'string' &&
+            Number.isSafeInteger(job.money) &&
+            job.money >= 1
+          );
+      }
+    } catch (error) {
+      legacyJobs = [];
+    }
+    const allJobs = [...jobs];
+    legacyJobs.forEach(job => {
+      if (!allJobs.some(item => String(item.id) === String(job.id))) {
+        allJobs.push(job);
+      }
+    });
+    jobs = allJobs;
+    const currentYear = new Date().getFullYear();
+    const paidInputDate = savedData.settings.paidInputDate ?? null;
+    (Array.isArray(savedData.shifts) ? savedData.shifts : []).forEach(shift => {
+      const job = jobs.find(item => String(item.id) === String(shift.jobId)) ??
+        (jobs.length === 1 ? jobs[0] : null);
+      if (!job) return;
+      const calcJob = {
+        ...job,
+        money: Number(job.money ?? job.hourlyWage ?? 0),
+        transport: Number(job.transport ?? job.transportationCost ?? 0)
+      };
+      const payDate = calcPayDate(shift.date, calcJob);
+      const payYear = calcParseDate(payDate).year;
+      if (payYear === currentYear && (!paidInputDate || payDate > paidInputDate)) {
+        const shiftIncome = calcShiftIncome(shift, calcJob);
+        if (homeSelectedYear === currentYear) selectedYearShiftIncome += shiftIncome;
+      } else if (payYear === homeSelectedYear) {
+        selectedYearShiftIncome += calcShiftIncome(shift, calcJob);
+      }
+    });
+    expectedIncome = (homeSelectedYear === currentYear ? currentYearIncome : 0) +
+      selectedYearShiftIncome;
   } catch (error) {
-    expectedIncome = 0;
+    expectedIncomeError = `見込み年収を計算できませんでした: ${error.message}`;
   }
 
-  const totalIncome = currentYearIncome + otherIncome;
+  const currentYear = new Date().getFullYear();
+  const displayedSalary = homeSelectedYear === currentYear ? currentYearIncome : 0;
+  const displayedOtherIncome = homeSelectedYear === currentYear ? otherIncome : 0;
+  const shiftIncome = selectedYearShiftIncome;
+  const totalIncome = displayedSalary + shiftIncome + displayedOtherIncome;
   const limit = data.limit;
-  const ratio = limit > 0 ? totalIncome / limit : 0;
+  const monthlyLimit = Math.floor(limit / 12);
+  const monthlyIncome = Math.floor(totalIncome / 12);
+  const ratio = monthlyLimit > 0 ? monthlyIncome / monthlyLimit : 0;
   const visibleRatio = Math.min(Math.max(ratio, 0), 1);
   const progressPercent = Math.round(ratio * 100);
   const circleLength = 2 * Math.PI * 88;
   const circleOffset = circleLength * (1 - visibleRatio);
-  const remainingIncome = Math.max(limit - totalIncome, 0);
+  const remainingIncome = Math.max(monthlyLimit - monthlyIncome, 0);
   const monthProgress = data.monthProgress;
   const monthTarget = monthProgress ? monthProgress.target : 0;
   const monthEarned = monthProgress ? monthProgress.earned : 0;
@@ -389,6 +466,13 @@ function homeRender(data) {
   const warningHtml = warning
     ? `<p class="warning ${warning.className}" role="alert">⚠ ${warning.message}</p>`
     : '';
+  const currentYearForOptions = new Date().getFullYear();
+  const yearOptions = Array.from({ length: 6 }, (_, index) => currentYearForOptions + index);
+  if (!yearOptions.includes(homeSelectedYear)) yearOptions.push(homeSelectedYear);
+  yearOptions.sort((a, b) => a - b);
+  const yearOptionsHtml = yearOptions
+    .map(year => `<option value="${year}"${year === homeSelectedYear ? ' selected' : ''}>${year}年</option>`)
+    .join('');
 
   const monthlyRowsHtml = data.monthly
     .map((m, index) => `<tr${index >= 3 ? ' hidden' : ''}><td>${m.month}</td><td>${Number.isFinite(m.target) ? yen(m.target) : '円'}</td></tr>`)
@@ -416,11 +500,13 @@ function homeRender(data) {
     <div class="home-dashboard">
       <h1>ホーム</h1>
       ${warningHtml}
-      <p class="home-data-note">今年の収入合計は設定した給料とその他の収入です。見込み年収は登録済みシフトと計算ルールから表示します。</p>
+      <p class="home-data-note">表示する年の収入合計と見込み年収を表示します。見込み年収は登録済みシフトと計算ルールから計算します。</p>
       <div class="home-primary-grid">
         <section class="home-income-card" aria-labelledby="home-income-heading">
-          <h2 id="home-income-heading">今年の収入</h2>
-          <div class="home-income-chart" role="img" aria-label="今年の収入合計 ${yen(totalIncome)}、上限 ${yen(limit)}、上限の${progressPercent}パーセント">
+          <h2 id="home-income-heading">${homeSelectedYear}年の収入</h2>
+          <label class="home-estimate-year-label" for="home-estimate-year">表示する年</label>
+          <select id="home-estimate-year" class="home-estimate-year">${yearOptionsHtml}</select>
+          <div class="home-income-chart" role="img" aria-label="${homeSelectedYear}年の収入合計 ${yen(totalIncome)}、月平均 ${yen(monthlyIncome)}、月の上限 ${yen(monthlyLimit)}、上限の${progressPercent}パーセント">
             <svg class="home-income-ring" viewBox="0 0 240 240" aria-hidden="true">
               <circle class="home-income-ring-track" cx="120" cy="120" r="88"></circle>
               <circle class="home-income-ring-progress ${incomeProgressClass}" cx="120" cy="120" r="88"
@@ -429,20 +515,20 @@ function homeRender(data) {
                 transform="rotate(-90 120 120)"></circle>
             </svg>
             <div class="home-income-chart-center">
-              <span>今年の収入合計</span>
+              <span>${homeSelectedYear}年の収入合計</span>
               <strong>${yen(totalIncome)}</strong>
-              <span>上限 ${yen(limit)}</span>
+              <span>月の上限 ${yen(monthlyLimit)}</span>
             </div>
           </div>
-          <p class="home-income-progress">上限の ${progressPercent}%</p>
-          <p class="home-income-breakdown">給料 ${yen(currentYearIncome)} ＋ その他 ${yen(otherIncome)}</p>
+          <p class="home-income-progress">月の上限の ${progressPercent}%</p>
+          <p class="home-income-breakdown">給料 ${yen(displayedSalary)} ＋ シフト ${yen(shiftIncome)} ＋ その他 ${yen(displayedOtherIncome)}</p>
         </section>
 
         <div class="home-side-column">
           <section class="home-summary-card">
-            <h2>見込み年収</h2>
+            <h2>${homeSelectedYear}年の見込み年収</h2>
             <strong>${yen(expectedIncome)}</strong>
-            <p>月平均 ${yen(Math.floor(expectedIncome / 12))}・上限 ${yen(limit)}</p>
+            <p>${expectedIncomeError || `月平均 ${yen(Math.floor(expectedIncome / 12))}・月の上限 ${yen(monthlyLimit)}`}</p>
           </section>
           <section class="home-summary-card">
             <h2>上限まで</h2>
@@ -472,6 +558,11 @@ function homeRender(data) {
       </section>
     </div>
   `;
+
+  document.getElementById('home-estimate-year').addEventListener('change', event => {
+    homeSelectedYear = Number(event.target.value);
+    homeRender(homeDummy);
+  });
 
   const monthlyRows = document.querySelectorAll('#home-monthly-table-body tr');
   const monthlyToggle = document.getElementById('home-monthly-toggle');
@@ -541,3 +632,5 @@ window.addEventListener('storage', event => {
     }
   }
 });
+
+homeRender(homeDummy);
