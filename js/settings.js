@@ -205,9 +205,51 @@ function settingsRender() {
       settingsShowMessage('以前の設定データを読み込めませんでした。', true);
     }
   }
+  try {
+    settingsSyncLegacyJobIds(data);
+  } catch (error) {
+    settingsShowMessage(`バイト先の情報を同期できませんでした: ${error.message}`, true);
+  }
   incomeInput.value = String(data.settings.paidSoFar ?? 0);
   otherIncomeInput.value = String(data.settings.otherIncome ?? 0);
   settingsRenderJobs(data.jobs);
+}
+
+function settingsSyncLegacyJobIds(data) {
+  const legacyText = localStorage.getItem('kashi-app-data');
+  if (!legacyText) return;
+  const legacy = JSON.parse(legacyText);
+  if (!legacy || !Array.isArray(legacy.jobs)) return;
+
+  const legacyIdMap = new Map();
+  let legacyChanged = false;
+  legacy.jobs.forEach((legacyJob, index) => {
+    if (!legacyJob || typeof legacyJob.name !== 'string') return;
+    const oldId = String(legacyJob.id || `settings-${index}-${legacyJob.name}`);
+    let matches = data.jobs.filter(job => String(job.id) === oldId);
+    if (matches.length === 0) {
+      matches = data.jobs.filter(job => job.name === legacyJob.name);
+    }
+    if (matches.length !== 1) return;
+
+    const currentJob = matches[0];
+    legacyIdMap.set(oldId, currentJob.id);
+    if (String(legacyJob.id) !== String(currentJob.id)) {
+      legacyJob.id = currentJob.id;
+      legacyChanged = true;
+    }
+  });
+
+  let shiftsChanged = false;
+  data.shifts.forEach(shift => {
+    const currentId = legacyIdMap.get(String(shift.jobId));
+    if (currentId === undefined || String(shift.jobId) === String(currentId)) return;
+    shift.jobId = currentId;
+    shiftsChanged = true;
+  });
+
+  if (legacyChanged) localStorage.setItem('kashi-app-data', JSON.stringify(legacy));
+  if (shiftsChanged) saveData(data);
 }
 
 function settingsSaveData(data) {
