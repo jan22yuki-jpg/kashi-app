@@ -84,6 +84,55 @@ calendarStyles.textContent = `
   .calendar-table td.calendar-today {
     background: #edf4ff;
   }
+  .calendar-table td.calendar-unavailable {
+    background: #d5d9de;
+  }
+  .calendar-period {
+    margin-top: 20px;
+  }
+  .calendar-period h2 {
+    margin: 0 0 10px;
+    font-size: 18px;
+  }
+  .calendar-period form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .calendar-period label {
+    display: grid;
+    gap: 5px;
+    font-weight: bold;
+  }
+  .calendar-period input,
+  .calendar-period button {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid #b9c0c8;
+    border-radius: 4px;
+    background: #fff;
+    color: #303740;
+    font: inherit;
+  }
+  .calendar-nextyear-mark {
+    display: block;
+    width: fit-content;
+    margin-top: 3px;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: #8a4b00;
+    color: #fff;
+    font-size: 10px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  .calendar-nextyear-note {
+    margin: 8px 0 0;
+    font-size: 13px;
+  }
   .calendar-today-mark {
     display: inline-grid;
     width: 32px;
@@ -110,6 +159,14 @@ calendarStyles.textContent = `
     display: grid;
     gap: 3px;
     margin-top: 6px;
+  }
+  .calendar-day-total {
+    display: block;
+    margin-top: 4px;
+    color: #1f2933;
+    font-size: 11px;
+    font-weight: bold;
+    overflow-wrap: anywhere;
   }
   .calendar-shift-chip {
     display: block;
@@ -145,6 +202,16 @@ calendarStyles.textContent = `
     background: #fff;
     overflow-y: auto;
     overscroll-behavior: contain;
+    animation: calendar-sheet-up 0.25s ease-out;
+  }
+  @keyframes calendar-sheet-up {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .calendar-sheet {
+      animation: none;
+    }
   }
   .calendar-sheet-heading {
     position: sticky;
@@ -185,7 +252,6 @@ calendarStyles.textContent = `
     color: #303740;
     font-weight: bold;
   }
-  .calendar-sheet input,
   .calendar-sheet select {
     box-sizing: border-box;
     width: 100%;
@@ -257,6 +323,12 @@ document.head.appendChild(calendarStyles);
 // 今表示している年と月（最初は今月）
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth() + 1;   // 1〜12
+
+// 30分刻みの時刻の選択肢（00:00〜23:30）
+const calendarTimeOptions = Array.from({ length: 48 }, (_, i) => {
+  const time = `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
+  return `<option value="${time}">${time}</option>`;
+}).join('');
  
 // 表示している月のカレンダーを作る
 function calRender() {
@@ -276,6 +348,11 @@ function calRender() {
     shiftByDate.get(shift.date).push({ ...shift, index });
   });
 
+  const periods = calendarLoadPeriods();
+
+  const payJobs = calendarGetAllJobs();
+  const nextYearJobs = new Set();   // この月に「来年分」の日があるバイト先
+
   let rows = '';
   let day = 1;
   for (let week = 0; week < 6 && day <= daysInMonth; week++) {
@@ -290,9 +367,14 @@ function calRender() {
         const shiftHtml = shifts.length
           ? `<span class="calendar-shift-list">${shifts.map(shift => {
               const name = calendarGetJobName(shift.jobId);
-              const pay = calendarGetShiftPay(shift);
-              return `<span class="calendar-shift-chip">${calendarEscapeHtml(name)} ${calendarEscapeHtml(shift.start)}-${calendarEscapeHtml(shift.end)} ${pay.toLocaleString('ja-JP')}円</span>`;
+              return `<span class="calendar-shift-chip">${calendarEscapeHtml(name)} ${calendarEscapeHtml(shift.start)}-${calendarEscapeHtml(shift.end)}</span>`;
             }).join('')}</span>`
+          : '';
+        // その日の合計金額
+        const pays = shifts.map(calendarGetShiftPay);
+        const dayTotal = pays.includes(null) ? null : pays.reduce((sum, pay) => sum + pay, 0);
+        const totalHtml = shifts.length
+          ? `<span class="calendar-day-total">${calendarFormatPay(dayTotal)}</span>`
           : '';
         const weekdayClass =
           weekday === 0 ? ' calendar-sunday'
@@ -302,9 +384,20 @@ function calRender() {
         const dayHtml = isToday(calYear, calMonth, day)
           ? `<span class="calendar-today-mark">${day}</span>`
           : day;
-        cells += `<td class="${weekdayClass}${todayClass}" aria-label="${calYear}年${calMonth}月${day}日">
+        // 入れない期間（開始日と終了日も含む）
+        const unavailable = periods.some(p => p.start <= dateKey && dateKey <= p.end);
+        const unavailableClass = unavailable ? ' calendar-unavailable' : '';
+        // この日に働くと、給料日が翌年になるバイト先
+        const nextYearNames = payJobs
+          .filter(job => calendarIsPaidNextYear(dateKey, job))
+          .map(job => job.name);
+        nextYearNames.forEach(name => nextYearJobs.add(name));
+        const nextYearHtml = nextYearNames.length
+          ? '<span class="calendar-nextyear-mark">来年分</span>'
+          : '';
+        cells += `<td class="${weekdayClass}${todayClass}${unavailableClass}" aria-label="${calYear}年${calMonth}月${day}日${unavailable ? '（入れない日）' : ''}">
           <button class="calendar-day-button" type="button" data-calendar-date="${dateKey}">
-            ${dayHtml}${shiftHtml}
+            ${dayHtml}${nextYearHtml}${totalHtml}${shiftHtml}
           </button>
         </td>`;
         day++;
@@ -326,7 +419,19 @@ function calRender() {
     </thead>
     <tbody>${rows}</tbody>
   </table>
+  ${nextYearJobs.size
+    ? `<p class="calendar-nextyear-note">来年分：給料日が翌年になる日（${[...nextYearJobs].map(calendarEscapeHtml).join('、')}）</p>`
+    : ''}
 </div>
+<section class="calendar-period">
+  <h2>入れない期間</h2>
+  <form id="calendar-period-form">
+    <label>開始日<input id="calendar-period-start" type="date" required></label>
+    <label>終了日<input id="calendar-period-end" type="date" required></label>
+    <button type="submit">登録</button>
+  </form>
+  <div id="calendar-period-list" class="calendar-shift-edit-list"></div>
+</section>
 <div id="calendar-sheet-backdrop" class="calendar-sheet-backdrop" hidden>
   <div class="calendar-sheet" role="dialog" aria-modal="true" aria-labelledby="calendar-sheet-title">
     <div class="calendar-sheet-heading">
@@ -338,10 +443,10 @@ function calRender() {
         <select id="calendar-job" required></select>
       </label>
       <label for="calendar-start">開始時刻
-        <input id="calendar-start" type="time" step="1800" required>
+        <select id="calendar-start" required>${calendarTimeOptions}</select>
       </label>
       <label for="calendar-end">終了時刻
-        <input id="calendar-end" type="time" step="1800" required>
+        <select id="calendar-end" required>${calendarTimeOptions}</select>
       </label>
       <label for="calendar-break">休憩（分）
         <select id="calendar-break">
@@ -370,6 +475,12 @@ function calRender() {
   document.getElementById('calendar-sheet-backdrop').addEventListener('click', event => {
     if (event.target.id === 'calendar-sheet-backdrop') calendarCloseShiftSheet();
   });
+  // 時刻や休憩を選び直したらエラー表示を解除する
+  ['calendar-start', 'calendar-end', 'calendar-break'].forEach(id => {
+    document.getElementById(id).addEventListener('change', () => {
+      document.getElementById('calendar-end').setCustomValidity('');
+    });
+  });
   document.getElementById('calendar-shift-form').addEventListener('submit', event => {
     event.preventDefault();
     const jobSelect = document.getElementById('calendar-job');
@@ -378,17 +489,25 @@ function calRender() {
     const breakInput = document.getElementById('calendar-break');
 
     if (!calendarSelectedDate || !jobSelect.value) return;
-    startInput.setCustomValidity('');
-    endInput.setCustomValidity('');
-    const startMinutes = calendarTimeToMinutes(startInput.value);
-    const endMinutes = calendarTimeToMinutes(endInput.value);
-    if (!Number.isFinite(startMinutes) || !Number.isFinite(endMinutes) ||
-        endMinutes <= startMinutes) {
-      endInput.setCustomValidity('終了時刻は開始時刻より後の時間にしてください。');
+    try {
+      calcWorkMinutes({
+        start: startInput.value,
+        end: endInput.value,
+        breakMin: Number(breakInput.value)
+      });
+    } catch (error) {
+      endInput.setCustomValidity(error.message);
       endInput.reportValidity();
       return;
     }
-    endInput.setCustomValidity('');
+
+    // 入れない期間の日なら、保存前に確認する（OKならそのまま登録）
+    const isUnavailable = calendarLoadPeriods().some(
+      p => p.start <= calendarSelectedDate && calendarSelectedDate <= p.end
+    );
+    if (isUnavailable && !window.confirm('この日は入れない期間です。シフトを登録しますか？')) {
+      return;
+    }
 
     const data = loadData();
     data.shifts.push({
@@ -402,6 +521,8 @@ function calRender() {
     calendarCloseShiftSheet();
     calRender();
   });
+
+  calendarSetupPeriods();
 
   // 前の月へ
   document.getElementById('calPrev').onclick = () => {
@@ -419,6 +540,65 @@ function calRender() {
 }
  
 let calendarSelectedDate = null;
+
+// 入れない期間の保存先
+const CALENDAR_PERIOD_KEY = 'kashi-calendar-unavailable';
+
+function calendarLoadPeriods() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CALENDAR_PERIOD_KEY) || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch (error) {
+    console.warn('入れない期間を読み込めませんでした', error);
+    return [];
+  }
+}
+
+function calendarSavePeriods(periods) {
+  localStorage.setItem(CALENDAR_PERIOD_KEY, JSON.stringify(periods));
+}
+
+// 入れない期間の登録と一覧
+function calendarSetupPeriods() {
+  const startInput = document.getElementById('calendar-period-start');
+  const endInput = document.getElementById('calendar-period-end');
+  [startInput, endInput].forEach(input => {
+    input.addEventListener('input', () => endInput.setCustomValidity(''));
+  });
+
+  document.getElementById('calendar-period-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (endInput.value < startInput.value) {
+      endInput.setCustomValidity('終了日は開始日以降にしてください。');
+      endInput.reportValidity();
+      return;
+    }
+    const periods = calendarLoadPeriods();
+    periods.push({ start: startInput.value, end: endInput.value });
+    periods.sort((a, b) => a.start.localeCompare(b.start));
+    calendarSavePeriods(periods);
+    calRender();
+  });
+
+  const list = document.getElementById('calendar-period-list');
+  calendarLoadPeriods().forEach((period, index) => {
+    const item = document.createElement('div');
+    item.className = 'calendar-shift-edit-item';
+    const text = document.createElement('span');
+    text.textContent = `${period.start.replaceAll('-', '/')} 〜 ${period.end.replaceAll('-', '/')}`;
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.textContent = '削除';
+    deleteButton.addEventListener('click', () => {
+      const latest = calendarLoadPeriods();
+      latest.splice(index, 1);
+      calendarSavePeriods(latest);
+      calRender();
+    });
+    item.append(text, deleteButton);
+    list.appendChild(item);
+  });
+}
 
 function calendarEscapeHtml(value) {
   return String(value)
@@ -456,49 +636,59 @@ function calendarGetJobName(jobId) {
   return storageJob ? storageJob.name : 'バイト先';
 }
 
-function calendarTimeToMinutes(time) {
-  const [hour, minute] = String(time).split(':').map(Number);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return 0;
-  return hour * 60 + minute;
+// calc.js の形（money: 時給）でバイト先を1件取り出す
+function calendarGetJob(shift) {
+  const settingsIndex = calendarGetSettingsJobs().findIndex(job => job.id === shift.jobId);
+  if (settingsIndex < 0) {
+    return loadData().jobs.find(job => String(job.id) === String(shift.jobId));
+  }
+  // 設定画面（kashi-app-data）のバイト先は項目名が違うので直す
+  const saved = JSON.parse(localStorage.getItem('kashi-app-data'));
+  const job = saved.jobs.filter(j => j && typeof j.name === 'string')[settingsIndex];
+  const [year, month, day] = shift.date.split('-').map(Number);
+  const weekday = new Date(year, month - 1, day).getDay();
+  const isWeekend = weekday === 0 || weekday === 6;
+  const wage = isWeekend ? (job.weekendHourlyWage || job.hourlyWage) : job.hourlyWage;
+  return { money: Number(wage) };
 }
 
-function calendarGetShiftPay(shift) {
-  const [year, month, day] = String(shift.date).split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  const isWeekend = date.getDay() === 0 || date.getDay() === 6;
-
-  const settingsJobs = calendarGetSettingsJobs();
-  const settingsJob = settingsJobs.find(job => job.id === shift.jobId);
-  let hourlyWage = 0;
-  let transportationCost = 0;
-
-  if (settingsJob) {
-    try {
-      const saved = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
-      const index = settingsJobs.findIndex(job => job.id === shift.jobId);
-      const job = saved.jobs[index];
-      if (job) {
-        hourlyWage = isWeekend
-          ? (job.weekendHourlyWage ?? job.hourlyWage)
-          : job.hourlyWage;
-        transportationCost = job.transportationCost ?? 0;
-      }
-    } catch (error) {
-      console.warn('シフト金額を計算できませんでした', error);
-    }
-  } else {
-    const data = loadData();
-    const storageJob = data.jobs.find(job => String(job.id) === String(shift.jobId));
-    if (storageJob) {
-      hourlyWage = storageJob.money ?? 0;
-      transportationCost = storageJob.transport ?? 0;
-    }
+// 給料日の確認に使うバイト先の一覧（同じ名前は1件にする）
+function calendarGetAllJobs() {
+  const jobs = new Map();
+  try {
+    const saved = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
+    (saved?.jobs || []).forEach(job => {
+      if (job && typeof job.name === 'string') jobs.set(job.name, job);
+    });
+  } catch (error) {
+    console.warn('バイト先を読み込めませんでした', error);
   }
+  loadData().jobs.forEach(job => jobs.set(job.name, job));
+  return [...jobs.values()];
+}
 
-  const workMinutes =
-    Math.max(0, calendarTimeToMinutes(shift.end) - calendarTimeToMinutes(shift.start) - (shift.breakMin || 0));
-  const dayPay = Math.floor((workMinutes * hourlyWage) / 60);
-  return dayPay + transportationCost;
+// この日の勤務の給料日が翌年なら true（締め日などが未設定のバイト先は false）
+function calendarIsPaidNextYear(dateKey, job) {
+  try {
+    return calcPayDate(dateKey, job).slice(0, 4) > dateKey.slice(0, 4);
+  } catch (error) {
+    return false;
+  }
+}
+
+// シフト1件の日給（交通費は含まない）。計算できないときは null
+function calendarGetShiftPay(shift) {
+  try {
+    const job = calendarGetJob(shift);
+    return job ? calcDayPay(shift, job) : null;
+  } catch (error) {
+    console.warn('日給を計算できませんでした', shift, error);
+    return null;
+  }
+}
+
+function calendarFormatPay(pay) {
+  return pay === null ? '金額未計算' : `${pay.toLocaleString('ja-JP')}円`;
 }
 
 function calendarOpenShiftSheet(dateKey) {
@@ -536,6 +726,7 @@ function calendarOpenShiftSheet(dateKey) {
   jobSelect.disabled = options.size === 0;
   startInput.value = '09:00';
   endInput.value = '17:00';
+  endInput.setCustomValidity('');
   document.getElementById('calendar-break').value = '0';
 
   editList.replaceChildren();
@@ -548,7 +739,7 @@ function calendarOpenShiftSheet(dateKey) {
       const text = document.createElement('span');
       const pay = calendarGetShiftPay(shift);
       text.textContent =
-        `${calendarGetJobName(shift.jobId)} ${shift.start}-${shift.end}（休憩${shift.breakMin}分） ${pay.toLocaleString('ja-JP')}円`;
+        `${calendarGetJobName(shift.jobId)} ${shift.start}-${shift.end}（休憩${shift.breakMin}分） ${calendarFormatPay(pay)}`;
       const deleteButton = document.createElement('button');
       deleteButton.type = 'button';
       deleteButton.className = 'secondary';
@@ -557,6 +748,7 @@ function calendarOpenShiftSheet(dateKey) {
         const latest = loadData();
         latest.shifts.splice(index, 1);
         saveData(latest);
+        calendarCloseShiftSheet();
         calRender();
       });
       item.append(text, deleteButton);
@@ -575,4 +767,3 @@ function calendarCloseShiftSheet() {
 }
 
 calRender();
-
