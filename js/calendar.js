@@ -363,7 +363,7 @@ function calRender() {
       } else {
         const dateKey =
           `${calYear}-${String(calMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const shifts = shiftByDate.get(dateKey) || [];
+        const shifts = (shiftByDate.get(dateKey) || []).sort(calendarCompareStart);
         const shiftHtml = shifts.length
           ? `<span class="calendar-shift-list">${shifts.map(shift => {
               const name = calendarGetJobName(shift.jobId);
@@ -618,6 +618,11 @@ function calendarSetupPeriods() {
   });
 }
 
+// 開始時刻が早い順に並べる（'9:00' の形でも正しく比べる）
+function calendarCompareStart(a, b) {
+  return String(a.start).padStart(5, '0').localeCompare(String(b.start).padStart(5, '0'));
+}
+
 function calendarEscapeHtml(value) {
   return String(value)
     .replaceAll('&', '&amp;')
@@ -751,6 +756,7 @@ function calendarOpenShiftSheet(dateKey) {
   data.shifts
     .map((shift, index) => ({ shift, index }))
     .filter(({ shift }) => shift.date === dateKey)
+    .sort((a, b) => calendarCompareStart(a.shift, b.shift))
     .forEach(({ shift, index }) => {
       const item = document.createElement('div');
       item.className = 'calendar-shift-edit-item';
