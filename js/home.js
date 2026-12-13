@@ -307,20 +307,13 @@ homeStyles.textContent = `
 `;
 document.head.appendChild(homeStyles);
 
-// 仮の数字（あとで calc.js の計算結果に入れ替える）
-const homeDummy = {
-  warning: 'none',         // 'none'＝なし、'yellow'＝黄、'red'＝赤
-  limit: 1360000,          // 上限（円）
-  monthProgress: null,
-  monthly: Array.from({ length: 12 }, (_, index) => ({
-    month: `${index + 1}月`
-  }))
-};
+const homeDummy = {};
+const homeAnnualLimit = 1500000;
 
 let homeSelectedYear = new Date().getFullYear();
 
 // データを受け取って、ホームの画面を作る
-function homeRender(data) {
+function homeRender() {
   const yen = n => n.toLocaleString() + '円';   // 519200 → 519,200円
   let savedJobs = [];
   let currentYearIncome = 0;
@@ -329,6 +322,14 @@ function homeRender(data) {
   let expectedIncomeError = '';
   let selectedYearShiftIncome = 0;
   let jobsLoadError = '';
+  let targetResult = null;
+  const currentDate = new Date();
+  const currentYear = currentDate.getFullYear();
+  const currentMonth = currentDate.getMonth() + 1;
+  const monthName = `${currentMonth}月`;
+  let monthly = [];
+  let monthProgress = null;
+  let warning = null;
 
   try {
     const savedData = loadData();
@@ -348,41 +349,62 @@ function homeRender(data) {
     jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
   }
 
-  try {
-    const savedData = loadData();
-    const jobs = Array.isArray(savedData.jobs) ? savedData.jobs : [];
-    const currentYear = new Date().getFullYear();
-    const paidInputDate = savedData.settings.paidInputDate ?? null;
-    (Array.isArray(savedData.shifts) ? savedData.shifts : []).forEach(shift => {
-      const job = jobs.find(item => String(item.id) === String(shift.jobId));
-      if (!job) return;
-      const calcJob = {
-        ...job,
-        money: Number(job.money ?? job.hourlyWage ?? 0),
-        transport: Number(job.transport ?? job.transportationCost ?? 0)
+  if (!jobsLoadError) {
+    try {
+      const savedData = loadData();
+      const targetData = {
+        ...savedData,
+        limit: homeAnnualLimit,
+        settings: {
+          ...savedData.settings,
+          limit: homeAnnualLimit,
+          paidSoFar: currentYearIncome + otherIncome
+        }
       };
-      const payDate = calcPayDate(shift.date, calcJob);
-      const payYear = calcParseDate(payDate).year;
-      if (payYear === currentYear && (!paidInputDate || payDate > paidInputDate)) {
-        const shiftIncome = calcShiftIncome(shift, calcJob);
-        if (homeSelectedYear === currentYear) selectedYearShiftIncome += shiftIncome;
-      } else if (payYear === homeSelectedYear) {
-        selectedYearShiftIncome += calcShiftIncome(shift, calcJob);
+      targetResult = computeTargetForYear(
+        targetData,
+        getDefaultTodayStr(),
+        homeSelectedYear
+      );
+      expectedIncome = targetResult.estimatedAnnualIncome;
+      selectedYearShiftIncome = expectedIncome -
+        (homeSelectedYear === currentYear ? currentYearIncome + otherIncome : 0);
+
+      const currentMonthData = targetResult.monthList.find(month =>
+        month.year === currentYear && month.month === currentMonth
+      );
+      monthProgress = {
+        target: currentMonthData?.target ?? 0,
+        earned: currentMonthData?.registeredAmount ?? 0
+      };
+      monthly = Array.from({ length: 12 }, (_, index) => ({
+        month: `${index + 1}月`,
+        target: targetResult.monthlyTargets[index + 1] ?? 0
+      }));
+
+      if (targetResult.warningLevel === 'red') {
+        warning = {
+          className: 'warning-red',
+          message: expectedIncome > homeAnnualLimit
+            ? `見込み年収が上限を${yen(expectedIncome - homeAnnualLimit)}超える見込みです`
+            : `見込み年収が上限の${yen(homeAnnualLimit)}に達する見込みです`
+        };
+      } else if (targetResult.warningLevel === 'yellow') {
+        warning = {
+          className: 'warning-yellow',
+          message: targetResult.yellowAlerts.map(alert => alert.message).join(' / ')
+        };
       }
-    });
-    expectedIncome = (homeSelectedYear === currentYear ? currentYearIncome : 0) +
-      selectedYearShiftIncome;
-  } catch (error) {
-    expectedIncomeError = `見込み年収を計算できませんでした: ${error.message}`;
+    } catch (error) {
+      expectedIncomeError = `見込み年収を計算できませんでした: ${error.message}`;
+    }
   }
 
-  const currentYear = new Date().getFullYear();
   const displayedSalary = homeSelectedYear === currentYear ? currentYearIncome : 0;
   const displayedOtherIncome = homeSelectedYear === currentYear ? otherIncome : 0;
   const shiftIncome = selectedYearShiftIncome;
   const totalIncome = displayedSalary + shiftIncome + displayedOtherIncome;
-  const limit = data.limit;
-  const monthlyLimit = Math.floor(limit / 12);
+  const monthlyLimit = Math.floor(homeAnnualLimit / 12);
   const monthlyIncome = Math.floor(totalIncome / 12);
   const ratio = monthlyLimit > 0 ? monthlyIncome / monthlyLimit : 0;
   const visibleRatio = Math.min(Math.max(ratio, 0), 1);
@@ -390,29 +412,16 @@ function homeRender(data) {
   const circleLength = 2 * Math.PI * 88;
   const circleOffset = circleLength * (1 - visibleRatio);
   const remainingIncome = Math.max(monthlyLimit - monthlyIncome, 0);
-  const monthProgress = data.monthProgress;
   const monthTarget = monthProgress ? monthProgress.target : 0;
   const monthEarned = monthProgress ? monthProgress.earned : 0;
   const monthRatio = monthTarget > 0 ? monthEarned / monthTarget : 0;
   const monthBarPercent = Math.min(Math.max(monthRatio * 100, 0), 100);
   const monthPercent = Math.round(monthRatio * 100);
-  const monthName = `${new Date().getMonth() + 1}月`;
   const incomeProgressClass = ratio >= 1
     ? 'is-over-limit'
     : ratio >= 0.8
       ? 'is-near-limit'
       : '';
-
-  const warning = {
-    yellow: {
-      className: 'warning-yellow',
-      message: '今月は目安を超えています'
-    },
-    red: {
-      className: 'warning-red',
-      message: 'このままだと年収が上限を超えます'
-    }
-  }[data.warning];
 
   const warningHtml = warning
     ? `<p class="warning ${warning.className}" role="alert">⚠ ${warning.message}</p>`
@@ -425,12 +434,12 @@ function homeRender(data) {
     .map(year => `<option value="${year}"${year === homeSelectedYear ? ' selected' : ''}>${year}年</option>`)
     .join('');
 
-  const monthlyRowsHtml = data.monthly
+  const monthlyRowsHtml = monthly
     .map((m, index) => `<tr${index >= 3 ? ' hidden' : ''}><td>${m.month}</td><td>${Number.isFinite(m.target) ? yen(m.target) : '円'}</td></tr>`)
     .join('');
-  const monthlyHtml = data.monthly.length > 0
+  const monthlyHtml = monthly.length > 0
     ? `<table class="home-monthly-table"><tbody id="home-monthly-table-body">${monthlyRowsHtml}</tbody></table>
-      ${data.monthly.length > 3
+      ${monthly.length > 3
         ? `<button id="home-monthly-toggle" class="home-monthly-toggle"
             type="button" aria-expanded="false" aria-controls="home-monthly-table-body">残りの月を表示</button>`
         : ''}`
