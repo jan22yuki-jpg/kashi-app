@@ -43,3 +43,38 @@ main {
 #devTools button {
   margin-left: 8px;
 }
+/* 初回設定 */
+#setup {
+  padding: 16px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+#setup label {
+  display: block;
+  margin: 12px 0;
+}
+
+#setup input,
+#setup select,
+#setup button {
+  font-size: 16px;   /* スマホで入力欄が勝手に拡大されないように16px以上にする */
+  padding: 6px 10px;
+}
+
+#setup button {
+  margin: 8px 8px 0 0;
+}
+
+.setup-step {
+  color: #666;
+  font-size: 13px;
+}
+
+.setup-error {
+  color: #d93025;
+}
+/* hidden を付けた要素は必ず隠す */
+[hidden] {
+  display: none !important;
+}
