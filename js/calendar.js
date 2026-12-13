@@ -541,21 +541,39 @@ function calRender() {
  
 let calendarSelectedDate = null;
 
-// 入れない期間の保存先
-const CALENDAR_PERIOD_KEY = 'kashi-calendar-unavailable';
-
+// 入れない期間は loadData() の blockedPeriods に {start, end} の形で保存する
 function calendarLoadPeriods() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(CALENDAR_PERIOD_KEY) || '[]');
-    return Array.isArray(saved) ? saved : [];
-  } catch (error) {
-    console.warn('入れない期間を読み込めませんでした', error);
-    return [];
-  }
+  const periods = loadData().blockedPeriods;
+  return Array.isArray(periods) ? periods : [];
 }
 
 function calendarSavePeriods(periods) {
-  localStorage.setItem(CALENDAR_PERIOD_KEY, JSON.stringify(periods));
+  const data = loadData();
+  data.blockedPeriods = periods;
+  saveData(data);
+}
+
+// 以前の保存先（kashi-calendar-unavailable）の期間を blockedPeriods へ移す
+function calendarMigratePeriods() {
+  const oldKey = 'kashi-calendar-unavailable';
+  try {
+    const old = JSON.parse(localStorage.getItem(oldKey) || 'null');
+    if (!Array.isArray(old)) return;
+    const merged = new Map();
+    [...calendarLoadPeriods(), ...old].forEach(({ start, end }) => {
+      merged.set(`${start}_${end}`, { start, end });
+    });
+    calendarSavePeriods([...merged.values()].sort((a, b) => a.start.localeCompare(b.start)));
+    // 保存できたことを確かめてから、古いデータを消す
+    const saved = new Set(calendarLoadPeriods().map(p => `${p.start}_${p.end}`));
+    if ([...merged.keys()].every(key => saved.has(key))) {
+      localStorage.removeItem(oldKey);
+    } else {
+      console.warn('blockedPeriods に保存できていません。storage.js を確認してください');
+    }
+  } catch (error) {
+    console.warn('以前の入れない期間を移せませんでした', error);
+  }
 }
 
 // 入れない期間の登録と一覧
@@ -766,4 +784,5 @@ function calendarCloseShiftSheet() {
   document.body.classList.remove('calendar-sheet-open');
 }
 
+calendarMigratePeriods();
 calRender();
