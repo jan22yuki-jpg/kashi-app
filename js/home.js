@@ -295,7 +295,6 @@ document.head.appendChild(homeStyles);
 // 仮の数字（あとで calc.js の計算結果に入れ替える）
 const homeDummy = {
   warning: 'none',         // 'none'＝なし、'yellow'＝黄、'red'＝赤
-  expectedIncome: 519200,  // 見込み年収（円）
   limit: 1360000,          // 上限（円）
   monthProgress: null,
   monthly: Array.from({ length: 12 }, (_, index) => ({
@@ -309,15 +308,50 @@ function homeRender(data) {
   let savedJobs = [];
   let currentYearIncome = 0;
   let otherIncome = 0;
+  let expectedIncome = 0;
   let jobsLoadError = '';
 
   try {
-    const savedData = loadAppData();
+    const savedData = loadData();
     savedJobs = savedData.jobs;
-    currentYearIncome = savedData.currentYearIncome;
-    otherIncome = savedData.otherIncome ?? 0;
+    currentYearIncome = savedData.settings.paidSoFar ?? 0;
+    otherIncome = savedData.settings.otherIncome ?? 0;
+    if (savedJobs.length === 0) {
+      try {
+        const legacy = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
+        if (legacy && Array.isArray(legacy.jobs)) {
+          savedJobs = legacy.jobs
+            .map((job, index) => ({
+              id: job.id ?? `job-${index + 1}`,
+              name: job.name,
+              money: job.money ?? job.hourlyWage,
+              transport: job.transport ?? job.transportationCost ?? 0
+            }))
+            .filter(job =>
+              typeof job.name === 'string' &&
+              Number.isSafeInteger(job.money) &&
+              job.money >= 1
+            );
+        }
+        if (currentYearIncome === 0) {
+          currentYearIncome = legacy?.currentYearIncome ?? 0;
+        }
+        if (otherIncome === 0) {
+          otherIncome = legacy?.otherIncome ?? 0;
+        }
+      } catch (error) {
+        jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
+      }
+    }
   } catch (error) {
     jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
+  }
+
+  try {
+    const savedData = loadData();
+    expectedIncome = calcExpectedIncome(savedData, new Date().getFullYear());
+  } catch (error) {
+    expectedIncome = 0;
   }
 
   const totalIncome = currentYearIncome + otherIncome;
@@ -382,7 +416,7 @@ function homeRender(data) {
     <div class="home-dashboard">
       <h1>ホーム</h1>
       ${warningHtml}
-      <p class="home-data-note">今年の収入合計は設定した給料とその他の収入です。見込み年収・残り時間は仮データです。月ごとの金額はシフト入力後に表示します。</p>
+      <p class="home-data-note">今年の収入合計は設定した給料とその他の収入です。見込み年収は登録済みシフトと計算ルールから表示します。</p>
       <div class="home-primary-grid">
         <section class="home-income-card" aria-labelledby="home-income-heading">
           <h2 id="home-income-heading">今年の収入</h2>
@@ -407,13 +441,13 @@ function homeRender(data) {
         <div class="home-side-column">
           <section class="home-summary-card">
             <h2>見込み年収</h2>
-            <strong>${yen(data.expectedIncome)}</strong>
-            <p>仮の計算値・上限 ${yen(limit)}</p>
+            <strong>${yen(expectedIncome)}</strong>
+            <p>月平均 ${yen(Math.floor(expectedIncome / 12))}・上限 ${yen(limit)}</p>
           </section>
           <section class="home-summary-card">
             <h2>上限まで</h2>
             <strong>${yen(remainingIncome)}</strong>
-            <p>今月あと何時間（職場ごと）</p>
+            <p>あと何時間（職場ごと）・月換算目安あり</p>
             <ul id="home-hours-list" class="home-hours-list"></ul>
           </section>
         </div>
@@ -475,8 +509,17 @@ function homeRender(data) {
   }
 
   savedJobs.forEach(job => {
+    const hourlyWage = Number(job.money ?? 0);
+    const remainingHours = hourlyWage > 0
+      ? Math.floor((remainingIncome / hourlyWage) * 2) / 2
+      : 0;
+    const remainingMonthlyIncome = Math.floor(expectedIncome / 12);
+    const monthlyHours = hourlyWage > 0
+      ? Math.floor((remainingMonthlyIncome / hourlyWage) * 2) / 2
+      : 0;
     const hoursItem = document.createElement('li');
-    hoursItem.textContent = `${job.name}：シフト連携後に表示`;
+    hoursItem.textContent =
+      `${job.name}：あと${remainingHours.toFixed(1)}時間／月換算あと${monthlyHours.toFixed(1)}時間`;
     hoursList.appendChild(hoursItem);
 
     const item = document.createElement('li');
@@ -484,13 +527,17 @@ function homeRender(data) {
     name.textContent = job.name;
     const details = document.createElement('span');
     details.textContent =
-      `平日 ${yen(job.hourlyWage)}・土日祝 ${yen(job.weekendHourlyWage ?? job.hourlyWage)}` +
-      (job.timeRate
-        ? `・${job.timeRate.start}〜${job.timeRate.end} 平日 ${yen(job.timeRate.weekdayHourlyWage)}` +
-          ` / 土日祝 ${yen(job.timeRate.weekendHourlyWage)}`
-        : '') +
-      `・交通費 ${yen(job.transportationCost)}／回`;
+      `時給 ${yen(job.money)}・交通費 ${yen(job.transport ?? 0)}／回`;
     item.append(name, details);
     jobsList.appendChild(item);
   });
 }
+
+window.addEventListener('storage', event => {
+  if (event.key === 'kashiApp' || event.key === null) {
+    const homeSection = document.getElementById('home');
+    if (homeSection && !homeSection.hidden) {
+      homeRender(homeDummy);
+    }
+  }
+});
