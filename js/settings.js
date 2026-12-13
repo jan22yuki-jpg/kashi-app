@@ -28,6 +28,21 @@ settingsSection.innerHTML = `
       <input id="job-name" type="text" maxlength="60" required>
       <label for="job-money">時給（円）</label>
       <input id="job-money" type="number" min="1" step="1" placeholder="例：1100" required>
+      <label for="job-closing">締め日</label>
+      <select id="job-closing" required>
+        <option value="end">月末</option>
+        ${Array.from({ length: 28 }, (_, index) => `<option value="${index + 1}">${index + 1}日</option>`).join('')}
+      </select>
+      <label for="job-pay-month">支払い</label>
+      <select id="job-pay-month" required>
+        <option value="1">翌月払い</option>
+        <option value="0">当月払い</option>
+      </select>
+      <label for="job-pay-day">給料日</label>
+      <select id="job-pay-day" required>
+        <option value="end">月末</option>
+        ${Array.from({ length: 31 }, (_, index) => `<option value="${index + 1}">${index + 1}日</option>`).join('')}
+      </select>
       <label for="job-transport">1回あたりの交通費（円）</label>
       <input id="job-transport" type="number" min="0" step="1" value="0" required>
       <div class="settings-actions">
@@ -53,8 +68,8 @@ settingsStyles.textContent = `
   .settings-card h2 { margin-bottom: 14px; font-size: 19px; }
   .settings-card h3 { margin-bottom: 12px; font-size: 17px; }
   .settings-card label { display: block; margin: 16px 0 7px; color: #303740; font-weight: bold; }
-  .settings-card input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid #b9c0c8; border-radius: 4px; background: #fff; font: inherit; }
-  .settings-card input:focus { border-color: #3478d4; box-shadow: 0 0 0 3px rgba(52, 120, 212, 0.12); outline: none; }
+  .settings-card input, .settings-card select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid #b9c0c8; border-radius: 4px; background: #fff; font: inherit; }
+  .settings-card input:focus, .settings-card select:focus { border-color: #3478d4; box-shadow: 0 0 0 3px rgba(52, 120, 212, 0.12); outline: none; }
   #job-form { margin-top: 14px; padding-top: 14px; border-top: 1px solid #edf0f4; }
   .settings-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
   .settings-card button { min-height: 44px; padding: 9px 15px; border: 0; border-radius: 4px; background: #1a73e8; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
@@ -87,6 +102,9 @@ const jobFormToggle = document.getElementById('job-form-toggle');
 const jobList = document.getElementById('job-list');
 const jobNameInput = document.getElementById('job-name');
 const jobMoneyInput = document.getElementById('job-money');
+const jobClosingInput = document.getElementById('job-closing');
+const jobPayMonthInput = document.getElementById('job-pay-month');
+const jobPayDayInput = document.getElementById('job-pay-day');
 const jobTransportInput = document.getElementById('job-transport');
 const jobCount = document.getElementById('job-count');
 
@@ -121,9 +139,14 @@ function settingsRenderJobs(jobs) {
     name.textContent = job.name;
     const money = document.createElement('span');
     money.textContent = `時給 ${job.money.toLocaleString('ja-JP')}円`;
+    const payment = document.createElement('span');
+    const closing = job.closing ?? 'end';
+    const payDay = job.payDay ?? 'end';
+    payment.textContent =
+      `締め日 ${closing === 'end' ? '月末' : `${closing}日`}・${job.payMonth === 0 ? '当月払い' : '翌月払い'}・給料日 ${payDay === 'end' ? '月末' : `${payDay}日`}`;
     const transport = document.createElement('span');
     transport.textContent = `交通費 ${(job.transport ?? 0).toLocaleString('ja-JP')}円／回`;
-    details.append(name, money, transport);
+    details.append(name, money, payment, transport);
     const actions = document.createElement('div');
     actions.className = 'settings-actions';
     const edit = document.createElement('button');
@@ -194,6 +217,17 @@ function settingsSaveData(data) {
   if (typeof homeRender === 'function') homeRender(homeDummy);
 }
 
+function settingsRemoveLegacyJob(jobId) {
+  const legacyValue = localStorage.getItem('kashi-app-data');
+  if (!legacyValue) return;
+  const legacy = JSON.parse(legacyValue);
+  if (!legacy || !Array.isArray(legacy.jobs)) return;
+  legacy.jobs = legacy.jobs.filter((job, index) =>
+    String(job.id ?? `job-${index + 1}`) !== String(jobId)
+  );
+  localStorage.setItem('kashi-app-data', JSON.stringify(legacy));
+}
+
 jobFormToggle.addEventListener('click', () => {
   const isOpen = jobForm.hidden;
   settingsSetJobFormOpen(isOpen);
@@ -240,9 +274,9 @@ jobForm.addEventListener('submit', event => {
       : data.jobs[editingJobIndex].id,
     name,
     money,
-    closing: 'end',
-    payMonth: 1,
-    payDay: 'end',
+    closing: jobClosingInput.value === 'end' ? 'end' : Number(jobClosingInput.value),
+    payMonth: Number(jobPayMonthInput.value),
+    payDay: jobPayDayInput.value === 'end' ? 'end' : Number(jobPayDayInput.value),
     transport
   };
   if (editingJobIndex === null) {
@@ -265,6 +299,9 @@ jobList.addEventListener('click', event => {
     editingJobIndex = index;
     jobNameInput.value = job.name;
     jobMoneyInput.value = String(job.money);
+    jobClosingInput.value = String(job.closing ?? 'end');
+    jobPayMonthInput.value = String(job.payMonth ?? 1);
+    jobPayDayInput.value = String(job.payDay ?? 'end');
     jobTransportInput.value = String(job.transport ?? 0);
     document.getElementById('job-form-heading').textContent = 'バイト先を編集';
     document.getElementById('job-submit').textContent = '変更を保存';
@@ -272,7 +309,17 @@ jobList.addEventListener('click', event => {
     settingsSetJobFormOpen(true);
     jobNameInput.focus();
   } else if (window.confirm(`「${data.jobs[index].name}」を削除しますか？`)) {
+    try {
+      settingsRemoveLegacyJob(data.jobs[index].id);
+    } catch (error) {
+      settingsShowMessage(`以前のバイト先データを更新できませんでした: ${error.message}`, true);
+      return;
+    }
+    const removedJobId = data.jobs[index].id;
     data.jobs.splice(index, 1);
+    data.shifts = data.shifts.filter(shift =>
+      String(shift.jobId) !== String(removedJobId)
+    );
     settingsSaveData(data);
     settingsResetJobForm();
   }

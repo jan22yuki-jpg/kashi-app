@@ -332,32 +332,14 @@ function homeRender(data) {
 
   try {
     const savedData = loadData();
-    savedJobs = savedData.jobs;
+    savedJobs = Array.isArray(savedData.jobs) ? savedData.jobs : [];
     currentYearIncome = savedData.settings.paidSoFar ?? 0;
     otherIncome = savedData.settings.otherIncome ?? 0;
     if (savedJobs.length === 0) {
       try {
         const legacy = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
-        if (legacy && Array.isArray(legacy.jobs)) {
-          savedJobs = legacy.jobs
-            .map((job, index) => ({
-              id: job.id ?? `job-${index + 1}`,
-              name: job.name,
-              money: job.money ?? job.hourlyWage,
-              transport: job.transport ?? job.transportationCost ?? 0
-            }))
-            .filter(job =>
-              typeof job.name === 'string' &&
-              Number.isSafeInteger(job.money) &&
-              job.money >= 1
-            );
-        }
-        if (currentYearIncome === 0) {
-          currentYearIncome = legacy?.currentYearIncome ?? 0;
-        }
-        if (otherIncome === 0) {
-          otherIncome = legacy?.otherIncome ?? 0;
-        }
+        if (currentYearIncome === 0) currentYearIncome = legacy?.currentYearIncome ?? 0;
+        if (otherIncome === 0) otherIncome = legacy?.otherIncome ?? 0;
       } catch (error) {
         jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
       }
@@ -368,42 +350,11 @@ function homeRender(data) {
 
   try {
     const savedData = loadData();
-    let jobs = savedJobs.length > 0 ? savedJobs : (savedData.jobs ?? []);
-    let legacyJobs = [];
-    try {
-      const legacy = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
-      if (legacy && Array.isArray(legacy.jobs)) {
-        legacyJobs = legacy.jobs
-          .map((job, index) => ({
-            id: job.id ?? `settings-${index}-${job.name}`,
-            name: job.name,
-            money: job.money ?? job.hourlyWage,
-            closing: job.closing ?? 'end',
-            payMonth: job.payMonth ?? 1,
-            payDay: job.payDay ?? 'end',
-            transport: job.transport ?? job.transportationCost ?? 0
-          }))
-          .filter(job =>
-            typeof job.name === 'string' &&
-            Number.isSafeInteger(job.money) &&
-            job.money >= 1
-          );
-      }
-    } catch (error) {
-      legacyJobs = [];
-    }
-    const allJobs = [...jobs];
-    legacyJobs.forEach(job => {
-      if (!allJobs.some(item => String(item.id) === String(job.id))) {
-        allJobs.push(job);
-      }
-    });
-    jobs = allJobs;
+    const jobs = Array.isArray(savedData.jobs) ? savedData.jobs : [];
     const currentYear = new Date().getFullYear();
     const paidInputDate = savedData.settings.paidInputDate ?? null;
     (Array.isArray(savedData.shifts) ? savedData.shifts : []).forEach(shift => {
-      const job = jobs.find(item => String(item.id) === String(shift.jobId)) ??
-        (jobs.length === 1 ? jobs[0] : null);
+      const job = jobs.find(item => String(item.id) === String(shift.jobId));
       if (!job) return;
       const calcJob = {
         ...job,
@@ -633,4 +584,8 @@ window.addEventListener('storage', event => {
   }
 });
 
-homeRender(homeDummy);
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => homeRender(homeDummy), { once: true });
+} else {
+  homeRender(homeDummy);
+}
