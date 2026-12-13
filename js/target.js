@@ -34,7 +34,9 @@ function normalizeCutoffOrPayday(val, fallback) {
 }
 
 function normalizePaymentTiming(val) {
-  if (val === "current" || val === "当月" || val === "当月払い") return "current";
+  if (val === 0 || val === "0" || val === "current" || val === "当月" || val === "当月払い") {
+    return "current";
+  }
   return "next";
 }
 
@@ -42,12 +44,13 @@ function resolveTargetPayDate(workDateStr, job) {
   const normalizedJob = {
     ...job,
     cutoffDay: normalizeCutoffOrPayday(
-      job.cutoffDay ?? job.closingDay ?? job.closeDay,
+      job.cutoffDay ?? job.closing ?? job.closingDay ?? job.closeDay,
       "end"
     ),
-    paymentTiming: normalizePaymentTiming(
-      job.paymentTiming ?? job.payTiming ?? job.timing
-    ),
+    paymentTiming:
+      job.payMonth !== undefined
+        ? normalizePaymentTiming(job.payMonth)
+        : normalizePaymentTiming(job.paymentTiming ?? job.payTiming ?? job.timing),
     payday: normalizeCutoffOrPayday(
       job.payday ?? job.payDay ?? job.paymentDay,
       25
@@ -56,9 +59,15 @@ function resolveTargetPayDate(workDateStr, job) {
 
   if (typeof calcPayDate === "function") {
     try {
-      return calcPayDate(workDateStr, normalizedJob);
+      const calcJob = {
+        ...job,
+        closing: normalizedJob.cutoffDay,
+        payMonth: normalizedJob.paymentTiming === "current" ? 0 : 1,
+        payDay: normalizedJob.payday,
+      };
+      return calcPayDate(workDateStr, calcJob);
     } catch (_) {
-      // calcPayDate 側の仕様と合わない場合は下の自前ロジックにフォールバック
+      // フォールバック
     }
   }
 
@@ -96,16 +105,27 @@ function resolveTargetPayDate(workDateStr, job) {
 
 function resolveTargetWorkHours(shift) {
   if (typeof shift.workHours === "number") return shift.workHours;
+  if (typeof calcWorkMinutes === "function" && shift.start && shift.end) {
+    try {
+      return calcWorkMinutes(shift) / 60;
+    } catch (_) {
+      // フォールバック
+    }
+  }
   if (typeof calcWorkHours === "function") {
-    return calcWorkHours(shift.startTime, shift.endTime, shift.breakMinutes || 0);
+    return calcWorkHours(
+      shift.startTime ?? shift.start,
+      shift.endTime ?? shift.end,
+      shift.breakMinutes ?? shift.breakMin ?? 0
+    );
   }
 
-  const [sh, sm] = String(shift.startTime || "09:00").split(":").map(Number);
-  const [eh, em] = String(shift.endTime || "17:00").split(":").map(Number);
+  const [sh, sm] = String(shift.startTime ?? shift.start ?? "09:00").split(":").map(Number);
+  const [eh, em] = String(shift.endTime ?? shift.end ?? "17:00").split(":").map(Number);
   let startMin = sh * 60 + sm;
   let endMin = eh * 60 + em;
   if (endMin <= startMin) endMin += 24 * 60;
-  const breakMin = Number(shift.breakMinutes || 0);
+  const breakMin = Number(shift.breakMinutes ?? shift.breakMin ?? 0);
   return Math.max(0, endMin - startMin - breakMin) / 60;
 }
 
@@ -113,25 +133,47 @@ function resolveTargetDayPay(shift, job) {
   if (typeof shift.dailyWage === "number") return shift.dailyWage;
   if (typeof calcDayPay === "function") {
     try {
-      return calcDayPay(shift, job);
+      const calcShift = {
+        ...shift,
+        start: shift.start ?? shift.startTime,
+        end: shift.end ?? shift.endTime,
+        breakMin: shift.breakMin ?? shift.breakMinutes ?? 0,
+      };
+      const calcJob = {
+        ...job,
+        money: job.money ?? job.hourlyWage,
+      };
+      return calcDayPay(calcShift, calcJob);
     } catch (_) {
       // フォールバック
     }
   }
   const hours = resolveTargetWorkHours(shift);
-  return Math.floor(hours * Number(job.hourlyWage || 0));
+  const wage = Number(job.money ?? job.hourlyWage ?? 0);
+  return Math.floor(hours * wage);
 }
 
 function resolveTargetShiftIncome(shift, job) {
   if (typeof calcShiftIncome === "function") {
     try {
-      return calcShiftIncome(shift, job);
+      const calcShift = {
+        ...shift,
+        start: shift.start ?? shift.startTime,
+        end: shift.end ?? shift.endTime,
+        breakMin: shift.breakMin ?? shift.breakMinutes ?? 0,
+      };
+      const calcJob = {
+        ...job,
+        money: job.money ?? job.hourlyWage,
+        transport: job.transport ?? job.transportFee ?? 0,
+      };
+      return calcShiftIncome(calcShift, calcJob);
     } catch (_) {
       // フォールバック
     }
   }
   const dayPay = resolveTargetDayPay(shift, job);
-  const transport = Number(shift.transportFee ?? job.transportFee ?? 0);
+  const transport = Number(shift.transportFee ?? job.transport ?? job.transportFee ?? 0);
   return dayPay + transport;
 }
 
@@ -180,8 +222,22 @@ function computeTargetCore(data = {}, todayStr) {
   const currentYear = todayDate.getFullYear();
   const currentMonth = todayDate.getMonth() + 1;
 
-  const rawLimit = Number(data.limitAmount ?? data.annualLimit ?? 1500000);
-  const isStrictLess = data.isStrictLessThan ?? data.isLessThan ?? true;
+  const settings = data.settings ?? {};
+  const rawLimit = Number(
+    settings.limit ??
+      settings.limitAmount ??
+      settings.annualLimit ??
+      data.limit ??
+      data.limitAmount ??
+      data.annualLimit ??
+      1500000
+  );
+  const isStrictLess =
+    settings.isStrictLessThan ??
+    settings.isLessThan ??
+    data.isStrictLessThan ??
+    data.isLessThan ??
+    true;
   const effectiveLimit =
     typeof data.effectiveLimit === "number"
       ? data.effectiveLimit
@@ -189,10 +245,19 @@ function computeTargetCore(data = {}, todayStr) {
       ? rawLimit - 1
       : rawLimit;
 
+  // settings.paidSoFar / settings.paidInputDate を最優先で読む
   const paidAmountSoFar = Number(
-    data.paidAmountSoFar ?? data.receivedAmount ?? data.paidIncome ?? 0
+    settings.paidSoFar ??
+      data.paidAmountSoFar ??
+      data.receivedAmount ??
+      data.paidIncome ??
+      0
   );
-  const paidAmountDate = data.paidAmountDate ?? data.receivedDate ?? today;
+  const paidAmountDate =
+    settings.paidInputDate ??
+    data.paidAmountDate ??
+    data.receivedDate ??
+    null;
 
   const jobs = data.jobs ?? data.workplaces ?? [];
   const shifts = data.shifts ?? [];
@@ -237,8 +302,11 @@ function computeTargetCore(data = {}, todayStr) {
     })
     .filter(Boolean);
 
+  const isAfterInputDate = (payday) =>
+    paidAmountDate === null || paidAmountDate === undefined || payday > paidAmountDate;
+
   const hasRemainingThisYear = normalizedShifts.some(
-    (s) => s.payYear === currentYear && s.payday > paidAmountDate
+    (s) => s.payYear === currentYear && isAfterInputDate(s.payday)
   );
   const targetYear = hasRemainingThisYear
     ? currentYear
@@ -247,7 +315,7 @@ function computeTargetCore(data = {}, todayStr) {
   const estimatedAnnualIncome =
     paidAmountSoFar +
     normalizedShifts
-      .filter((s) => s.payYear === targetYear && s.payday > paidAmountDate)
+      .filter((s) => s.payYear === targetYear && isAfterInputDate(s.payday))
       .reduce((sum, s) => sum + s.amount, 0);
 
   const months = [];
@@ -264,7 +332,8 @@ function computeTargetCore(data = {}, todayStr) {
         (s) =>
           s.workYear === targetYear &&
           s.workMonth === m &&
-          s.payYear === targetYear
+          s.payYear === targetYear &&
+          isAfterInputDate(s.payday)
       )
       .reduce((sum, s) => sum + s.amount, 0);
 
@@ -284,7 +353,7 @@ function computeTargetCore(data = {}, todayStr) {
     paidAmountSoFar +
     normalizedShifts
       .filter((s) => {
-        if (s.payYear !== targetYear || s.payday <= paidAmountDate) return false;
+        if (s.payYear !== targetYear || !isAfterInputDate(s.payday)) return false;
         const mInfo = months.find((m) => m.month === s.workMonth);
         const isPastMonth =
           s.workYear < currentYear ||
@@ -294,13 +363,13 @@ function computeTargetCore(data = {}, todayStr) {
       })
       .reduce((sum, s) => sum + s.amount, 0);
 
-  const availableBudget = effectiveLimit - fixedAmount;
+  const availableBudget = Math.max(0, effectiveLimit - fixedAmount);
   const targetMonths = months.filter((m) => m.isTargetMonth);
 
   let u = 0;
   const overMonths = new Set();
 
-  if (targetMonths.length > 0) {
+  if (targetMonths.length > 0 && availableBudget > 0) {
     while (true) {
       const activeMonths = targetMonths.filter((m) => !overMonths.has(m.month));
       const activeWeightSum = activeMonths.reduce((sum, m) => sum + m.weight, 0);
@@ -330,7 +399,7 @@ function computeTargetCore(data = {}, todayStr) {
   const monthlyTargets = {};
   for (let m = 1; m <= 12; m++) {
     const info = months.find((x) => x.month === m);
-    if (!info || !info.isTargetMonth) {
+    if (!info || !info.isTargetMonth || availableBudget <= 0) {
       monthlyTargets[m] = 0;
     } else {
       monthlyTargets[m] = Math.max(0, Math.floor(u * info.weight));
@@ -370,9 +439,10 @@ function computeTargetCore(data = {}, todayStr) {
       jobShifts.length > 0
         ? jobShifts.reduce((sum, s) => sum + s.workHours, 0) / jobShifts.length
         : 5;
-    const transport = Number(job.transportFee ?? 0);
+    const transport = Number(job.transport ?? job.transportFee ?? 0);
+    const baseWage = Number(job.money ?? job.hourlyWage ?? 0);
     const effectiveHourlyWage =
-      Number(job.hourlyWage || 0) + (avgHours > 0 ? transport / avgHours : 0);
+      baseWage + (avgHours > 0 ? transport / avgHours : 0);
 
     const hours =
       allRemainingDaysBlocked || effectiveHourlyWage <= 0
