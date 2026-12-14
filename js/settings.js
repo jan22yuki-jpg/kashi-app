@@ -178,78 +178,9 @@ function settingsResetJobForm() {
 
 function settingsRender() {
   const data = loadData();
-  if (data.jobs.length === 0) {
-    try {
-      const legacy = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
-      if (legacy && Array.isArray(legacy.jobs)) {
-        data.settings.paidSoFar = legacy.currentYearIncome ?? data.settings.paidSoFar ?? 0;
-        data.settings.otherIncome = legacy.otherIncome ?? data.settings.otherIncome ?? 0;
-        data.jobs = legacy.jobs
-          .map((job, index) => ({
-            id: job.id ?? `job-${index + 1}`,
-            name: job.name,
-            money: job.money ?? job.hourlyWage,
-            closing: job.closing ?? 'end',
-            payMonth: job.payMonth ?? 1,
-            payDay: job.payDay ?? 'end',
-            transport: job.transport ?? job.transportationCost ?? 0
-          }))
-          .filter(job =>
-            typeof job.name === 'string' &&
-            Number.isSafeInteger(job.money) &&
-            job.money >= 1
-          );
-        saveData(data);
-      }
-    } catch (error) {
-      settingsShowMessage('以前の設定データを読み込めませんでした。', true);
-    }
-  }
-  try {
-    settingsSyncLegacyJobIds(data);
-  } catch (error) {
-    settingsShowMessage(`バイト先の情報を同期できませんでした: ${error.message}`, true);
-  }
   incomeInput.value = String(data.settings.paidSoFar ?? 0);
   otherIncomeInput.value = String(data.settings.otherIncome ?? 0);
   settingsRenderJobs(data.jobs);
-}
-
-function settingsSyncLegacyJobIds(data) {
-  const legacyText = localStorage.getItem('kashi-app-data');
-  if (!legacyText) return;
-  const legacy = JSON.parse(legacyText);
-  if (!legacy || !Array.isArray(legacy.jobs)) return;
-
-  const legacyIdMap = new Map();
-  let legacyChanged = false;
-  legacy.jobs.forEach((legacyJob, index) => {
-    if (!legacyJob || typeof legacyJob.name !== 'string') return;
-    const oldId = String(legacyJob.id || `settings-${index}-${legacyJob.name}`);
-    let matches = data.jobs.filter(job => String(job.id) === oldId);
-    if (matches.length === 0) {
-      matches = data.jobs.filter(job => job.name === legacyJob.name);
-    }
-    if (matches.length !== 1) return;
-
-    const currentJob = matches[0];
-    legacyIdMap.set(oldId, currentJob.id);
-    if (String(legacyJob.id) !== String(currentJob.id)) {
-      legacyJob.id = currentJob.id;
-      legacyChanged = true;
-    }
-  });
-
-  let shiftsChanged = false;
-  data.shifts.forEach(shift => {
-    const currentId = legacyIdMap.get(String(shift.jobId));
-    if (currentId === undefined || String(shift.jobId) === String(currentId)) return;
-    shift.jobId = currentId;
-    shiftsChanged = true;
-  });
-
-  if (legacyChanged) localStorage.setItem('kashi-app-data', JSON.stringify(legacy));
-  if (shiftsChanged) saveData(data);
 }
 
 function settingsSaveData(data) {
@@ -257,17 +188,6 @@ function settingsSaveData(data) {
   settingsShowMessage('保存しました。', false);
   settingsRenderJobs(data.jobs);
   if (typeof homeRender === 'function') homeRender(homeDummy);
-}
-
-function settingsRemoveLegacyJob(jobId) {
-  const legacyValue = localStorage.getItem('kashi-app-data');
-  if (!legacyValue) return;
-  const legacy = JSON.parse(legacyValue);
-  if (!legacy || !Array.isArray(legacy.jobs)) return;
-  legacy.jobs = legacy.jobs.filter((job, index) =>
-    String(job.id ?? `job-${index + 1}`) !== String(jobId)
-  );
-  localStorage.setItem('kashi-app-data', JSON.stringify(legacy));
 }
 
 jobFormToggle.addEventListener('click', () => {
@@ -288,7 +208,7 @@ incomeForm.addEventListener('submit', event => {
   const data = loadData();
   data.settings.paidSoFar = paidSoFar;
   data.settings.otherIncome = otherIncome;
-  data.settings.paidInputDate = new Date().toISOString().slice(0, 10);
+  data.settings.paidInputDate = setupToday();
   settingsSaveData(data);
 });
 
@@ -351,12 +271,6 @@ jobList.addEventListener('click', event => {
     settingsSetJobFormOpen(true);
     jobNameInput.focus();
   } else if (window.confirm(`「${data.jobs[index].name}」を削除しますか？`)) {
-    try {
-      settingsRemoveLegacyJob(data.jobs[index].id);
-    } catch (error) {
-      settingsShowMessage(`以前のバイト先データを更新できませんでした: ${error.message}`, true);
-      return;
-    }
     const removedJobId = data.jobs[index].id;
     data.jobs.splice(index, 1);
     data.shifts = data.shifts.filter(shift =>

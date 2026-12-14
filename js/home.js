@@ -310,7 +310,61 @@ document.head.appendChild(homeStyles);
 const homeDummy = {};
 const homeAnnualLimit = 1500000;
 
-let homeSelectedYear = new Date().getFullYear();
+let homeSelectedYear = null;
+
+function homeHoursLeftForYear(data, targetResult, todayStr, targetYear) {
+  const jobs = data.jobs ?? data.workplaces ?? [];
+  const [year, month, firstDay] = todayStr.split('-').map(Number);
+  const lastDay = new Date(year, month, 0).getDate();
+  const monthInfo = targetResult.monthList.find(item =>
+    item.year === year && item.month === month
+  );
+  const remainingYen = Math.max(
+    0,
+    (monthInfo?.target ?? 0) - (monthInfo?.registeredAmount ?? 0)
+  );
+
+  const remainingDates = [];
+  for (let day = firstDay; day <= lastDay; day += 1) {
+    remainingDates.push(
+      `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    );
+  }
+
+  return jobs.map((job, index) => {
+    const jobId = job.id ?? job.jobId ?? `job-${index}`;
+    const jobShifts = targetResult.normalizedShifts.filter(shift =>
+      String(shift.jobId) === String(jobId)
+    );
+    const averageHours = jobShifts.length > 0
+      ? jobShifts.reduce((sum, shift) => sum + shift.workHours, 0) / jobShifts.length
+      : 5;
+    const transport = Number(job.transport ?? job.transportFee ?? 0);
+    const wage = Number(job.money ?? job.hourlyWage ?? 0);
+    const effectiveHourlyWage =
+      wage + (averageHours > 0 ? transport / averageHours : 0);
+    const hasTargetYearPaydayLeft = remainingDates.some(date => {
+      if (targetResult.blockedSet.has(date)) return false;
+      const payday = resolveTargetPayDate(date, job);
+      return Number(payday.slice(0, 4)) === targetYear &&
+        targetResult.isAfterInputDate(payday);
+    });
+    const hours =
+      !hasTargetYearPaydayLeft || effectiveHourlyWage <= 0
+        ? 0
+        : Math.floor(Math.max(0, remainingYen / effectiveHourlyWage) * 2) / 2;
+
+    return {
+      jobId,
+      jobName: job.name ?? jobId,
+      targetYear,
+      effectiveHourlyWage,
+      remainingYen,
+      hours,
+      hasCurrentYearPaydayLeft: hasTargetYearPaydayLeft,
+    };
+  });
+}
 
 // データを受け取って、ホームの画面を作る
 function homeRender() {
@@ -323,9 +377,11 @@ function homeRender() {
   let selectedYearShiftIncome = 0;
   let jobsLoadError = '';
   let targetResult = null;
+  let hoursLeftByJob = [];
   const currentDate = new Date();
   const currentYear = currentDate.getFullYear();
   const currentMonth = currentDate.getMonth() + 1;
+  const todayStr = getDefaultTodayStr();
   const monthName = `${currentMonth}月`;
   let monthly = [];
   let monthProgress = null;
@@ -336,15 +392,6 @@ function homeRender() {
     savedJobs = Array.isArray(savedData.jobs) ? savedData.jobs : [];
     currentYearIncome = savedData.settings.paidSoFar ?? 0;
     otherIncome = savedData.settings.otherIncome ?? 0;
-    if (savedJobs.length === 0) {
-      try {
-        const legacy = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
-        if (currentYearIncome === 0) currentYearIncome = legacy?.currentYearIncome ?? 0;
-        if (otherIncome === 0) otherIncome = legacy?.otherIncome ?? 0;
-      } catch (error) {
-        jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
-      }
-    }
   } catch (error) {
     jobsLoadError = `登録済みバイト先を読み込めませんでした: ${error.message}`;
   }
@@ -361,9 +408,18 @@ function homeRender() {
           paidSoFar: currentYearIncome + otherIncome
         }
       };
+      if (homeSelectedYear === null) {
+        homeSelectedYear = computeTargetForYear(targetData, todayStr).targetYear;
+      }
       targetResult = computeTargetForYear(
         targetData,
-        getDefaultTodayStr(),
+        todayStr,
+        homeSelectedYear
+      );
+      hoursLeftByJob = homeHoursLeftForYear(
+        targetData,
+        targetResult,
+        todayStr,
         homeSelectedYear
       );
       expectedIncome = targetResult.estimatedAnnualIncome;
@@ -399,19 +455,19 @@ function homeRender() {
       expectedIncomeError = `見込み年収を計算できませんでした: ${error.message}`;
     }
   }
+  if (homeSelectedYear === null) {
+    homeSelectedYear = currentYear;
+  }
 
   const displayedSalary = homeSelectedYear === currentYear ? currentYearIncome : 0;
   const displayedOtherIncome = homeSelectedYear === currentYear ? otherIncome : 0;
   const shiftIncome = selectedYearShiftIncome;
   const totalIncome = displayedSalary + shiftIncome + displayedOtherIncome;
-  const monthlyLimit = Math.floor(homeAnnualLimit / 12);
-  const monthlyIncome = Math.floor(totalIncome / 12);
-  const ratio = monthlyLimit > 0 ? monthlyIncome / monthlyLimit : 0;
+  const ratio = totalIncome / homeAnnualLimit;
   const visibleRatio = Math.min(Math.max(ratio, 0), 1);
-  const progressPercent = Math.round(ratio * 100);
   const circleLength = 2 * Math.PI * 88;
   const circleOffset = circleLength * (1 - visibleRatio);
-  const remainingIncome = Math.max(monthlyLimit - monthlyIncome, 0);
+  const remainingIncome = homeAnnualLimit - 1 - expectedIncome;
   const monthTarget = monthProgress ? monthProgress.target : 0;
   const monthEarned = monthProgress ? monthProgress.earned : 0;
   const monthRatio = monthTarget > 0 ? monthEarned / monthTarget : 0;
@@ -466,7 +522,7 @@ function homeRender() {
           <h2 id="home-income-heading">${homeSelectedYear}年の収入</h2>
           <label class="home-estimate-year-label" for="home-estimate-year">表示する年</label>
           <select id="home-estimate-year" class="home-estimate-year">${yearOptionsHtml}</select>
-          <div class="home-income-chart" role="img" aria-label="${homeSelectedYear}年の収入合計 ${yen(totalIncome)}、月平均 ${yen(monthlyIncome)}、月の上限 ${yen(monthlyLimit)}、上限の${progressPercent}パーセント">
+          <div class="home-income-chart" role="img" aria-label="${homeSelectedYear}年の収入合計 ${yen(totalIncome)}、年収上限 ${yen(homeAnnualLimit)}">
             <svg class="home-income-ring" viewBox="0 0 240 240" aria-hidden="true">
               <circle class="home-income-ring-track" cx="120" cy="120" r="88"></circle>
               <circle class="home-income-ring-progress ${incomeProgressClass}" cx="120" cy="120" r="88"
@@ -477,10 +533,9 @@ function homeRender() {
             <div class="home-income-chart-center">
               <span>${homeSelectedYear}年の収入合計</span>
               <strong>${yen(totalIncome)}</strong>
-              <span>月の上限 ${yen(monthlyLimit)}</span>
+              <span>年収上限 ${yen(homeAnnualLimit)}</span>
             </div>
           </div>
-          <p class="home-income-progress">月の上限の ${progressPercent}%</p>
           <p class="home-income-breakdown">給料 ${yen(displayedSalary)} ＋ シフト ${yen(shiftIncome)} ＋ その他 ${yen(displayedOtherIncome)}</p>
         </section>
 
@@ -488,12 +543,12 @@ function homeRender() {
           <section class="home-summary-card">
             <h2>${homeSelectedYear}年の見込み年収</h2>
             <strong>${yen(expectedIncome)}</strong>
-            <p>${expectedIncomeError || `月平均 ${yen(Math.floor(expectedIncome / 12))}・月の上限 ${yen(monthlyLimit)}`}</p>
+            <p>${expectedIncomeError || `月平均 ${yen(Math.floor(expectedIncome / 12))}`}</p>
           </section>
           <section class="home-summary-card">
             <h2>上限まで</h2>
-            <strong>${yen(remainingIncome)}</strong>
-            <p>あと何時間（職場ごと）・月換算目安あり</p>
+            <strong>${expectedIncomeError ? '—' : yen(remainingIncome)}</strong>
+            <p>あと何時間（職場ごと）</p>
             <ul id="home-hours-list" class="home-hours-list"></ul>
           </section>
         </div>
@@ -559,18 +614,22 @@ function homeRender() {
     return;
   }
 
-  savedJobs.forEach(job => {
-    const hourlyWage = Number(job.money ?? 0);
-    const remainingHours = hourlyWage > 0
-      ? Math.floor((remainingIncome / hourlyWage) * 2) / 2
-      : 0;
-    const remainingMonthlyIncome = Math.floor(expectedIncome / 12);
-    const monthlyHours = hourlyWage > 0
-      ? Math.floor((remainingMonthlyIncome / hourlyWage) * 2) / 2
-      : 0;
+  savedJobs.forEach((job, index) => {
+    const jobId = job.id ?? job.jobId ?? `job-${index}`;
+    const jobHours = hoursLeftByJob.find(hours =>
+      String(hours.jobId) === String(jobId)
+    );
     const hoursItem = document.createElement('li');
-    hoursItem.textContent =
-      `${job.name}：あと${remainingHours.toFixed(1)}時間／月換算あと${monthlyHours.toFixed(1)}時間`;
+    const targetYearLabel = jobHours?.targetYear === 2027
+      ? '（2027年分）'
+      : '';
+    const hoursText = jobHours && currentMonth === 12 && jobHours.hours === 0
+      ? '0'
+      : jobHours?.hours.toFixed(1);
+    const hoursPrefix = currentMonth === 12 ? '残り' : 'あと';
+    hoursItem.textContent = jobHours
+      ? `${job.name}：${hoursPrefix}${hoursText}時間${targetYearLabel}`
+      : `${job.name}：今月の目安を計算できませんでした`;
     hoursList.appendChild(hoursItem);
 
     const item = document.createElement('li');
