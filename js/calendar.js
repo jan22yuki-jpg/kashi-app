@@ -354,7 +354,7 @@ function calRender() {
 
   const periods = calendarLoadPeriods();
 
-  const payJobs = calendarGetAllJobs();
+  const payJobs = loadData().jobs;
   const nextYearJobs = new Set();   // この月に「来年分」の日があるバイト先
 
   let rows = '';
@@ -643,62 +643,13 @@ function calendarEscapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 
-function calendarGetSettingsJobs() {
-  try {
-    const saved = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
-    if (saved && Array.isArray(saved.jobs)) {
-      return saved.jobs
-        .filter(job => job && typeof job.name === 'string')
-        .map((job, index) => ({
-          id: job.id || `settings-${index}-${job.name}`,
-          name: job.name
-        }));
-    }
-  } catch (error) {
-    console.warn('バイト先を読み込めませんでした', error);
-  }
-  return [];
+function calendarGetJob(jobId) {
+  return loadData().jobs.find(job => String(job.id) === String(jobId));
 }
 
 function calendarGetJobName(jobId) {
-  const settingsJobs = calendarGetSettingsJobs();
-  const settingsJob = settingsJobs.find(job => job.id === jobId);
-  if (settingsJob) return settingsJob.name;
-
-  const data = loadData();
-  const storageJob = data.jobs.find(job => String(job.id) === String(jobId));
-  return storageJob ? storageJob.name : 'バイト先';
-}
-
-// calc.js の形（money: 時給）でバイト先を1件取り出す
-function calendarGetJob(shift) {
-  const settingsIndex = calendarGetSettingsJobs().findIndex(job => job.id === shift.jobId);
-  if (settingsIndex < 0) {
-    return loadData().jobs.find(job => String(job.id) === String(shift.jobId));
-  }
-  // 設定画面（kashi-app-data）のバイト先は項目名が違うので直す
-  const saved = JSON.parse(localStorage.getItem('kashi-app-data'));
-  const job = saved.jobs.filter(j => j && typeof j.name === 'string')[settingsIndex];
-  const [year, month, day] = shift.date.split('-').map(Number);
-  const weekday = new Date(year, month - 1, day).getDay();
-  const isWeekend = weekday === 0 || weekday === 6;
-  const wage = isWeekend ? (job.weekendHourlyWage || job.hourlyWage) : job.hourlyWage;
-  return { money: Number(wage) };
-}
-
-// 給料日の確認に使うバイト先の一覧（同じ名前は1件にする）
-function calendarGetAllJobs() {
-  const jobs = new Map();
-  try {
-    const saved = JSON.parse(localStorage.getItem('kashi-app-data') || 'null');
-    (saved?.jobs || []).forEach(job => {
-      if (job && typeof job.name === 'string') jobs.set(job.name, job);
-    });
-  } catch (error) {
-    console.warn('バイト先を読み込めませんでした', error);
-  }
-  loadData().jobs.forEach(job => jobs.set(job.name, job));
-  return [...jobs.values()];
+  const job = calendarGetJob(jobId);
+  return job ? job.name : 'バイト先';
 }
 
 // この日の勤務の給料日が翌年なら true（締め日などが未設定のバイト先は false）
@@ -713,7 +664,7 @@ function calendarIsPaidNextYear(dateKey, job) {
 // シフト1件の日給（交通費は含まない）。計算できないときは null
 function calendarGetShiftPay(shift) {
   try {
-    const job = calendarGetJob(shift);
+    const job = calendarGetJob(shift.jobId);
     return job ? calcDayPay(shift, job) : null;
   } catch (error) {
     console.warn('日給を計算できませんでした', shift, error);
@@ -739,10 +690,8 @@ function calendarOpenShiftSheet(dateKey) {
   const [year, month, day] = dateKey.split('-').map(Number);
   title.textContent = `${year}年${month}月${day}日のシフト`;
 
-  const settingsJobs = calendarGetSettingsJobs();
   const data = loadData();
   const options = new Map();
-  settingsJobs.forEach(job => options.set(job.id, job.name));
   data.jobs.forEach(job => options.set(String(job.id), job.name));
 
   jobSelect.replaceChildren();
