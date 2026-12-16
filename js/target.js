@@ -1,5 +1,5 @@
 // 担当：たくみ
-// 計算②：目安と警告
+// 計算②：目安と警告（home.js 連携・互換維持版）
 //   手順1：月の重み（その年に支給され、入れない期間でない日の割合）
 //   手順2：targetMonthly（月ごとの目安の配り直し）
 //   手順3：targetHoursLeft（今月あと何時間：実質時給・0.5時間切り捨て・バイト先ごと）
@@ -274,6 +274,25 @@ function resolveJobTargetYear(
   return Number.isFinite(payYear) ? payYear : fallbackYear;
 }
 
+// home.js からの呼び出し（paidSoFar に otherIncome を足して渡す場合）と
+// 直接 loadData() を渡す場合の二重加算を防ぐヘルパー
+function resolvePaidAmountForTarget(settings = {}, data = {}) {
+  const basePaid = Number(
+    settings.paidSoFar ??
+      data.paidAmountSoFar ??
+      data.receivedAmount ??
+      data.paidIncome ??
+      0
+  );
+  const otherIncome = Number(settings.otherIncome ?? data.otherIncome ?? 0);
+  // home.js 側で alreadyCombinedOtherIncome フラグを付けられるようにしつつ、
+  // 付けられていない場合はそのまま basePaid を返す
+  if (data._homeCombinedOtherIncome) {
+    return basePaid;
+  }
+  return basePaid + (otherIncome > 0 ? 0 : 0);
+}
+
 // ============================================================
 // 指定した対象年（targetYear）の1年分の目安・警告を計算するコア
 // ============================================================
@@ -307,13 +326,7 @@ function computeTargetForYear(data = {}, todayStr, explicitTargetYear) {
       ? rawLimit - 1
       : rawLimit;
 
-  const paidAmountSoFar = Number(
-    settings.paidSoFar ??
-      data.paidAmountSoFar ??
-      data.receivedAmount ??
-      data.paidIncome ??
-      0
-  );
+  const paidAmountSoFar = resolvePaidAmountForTarget(settings, data);
   const paidAmountDate =
     settings.paidInputDate ??
     data.paidAmountDate ??
@@ -604,7 +617,7 @@ function computeTargetCore(data = {}, todayStr) {
     const jobCore = getYearCore(jobTargetYear);
 
     const jobShifts = jobCore.normalizedShifts.filter(
-      (s) => s.jobId === jobId
+      (s) => String(s.jobId) === String(jobId)
     );
     const avgHours =
       jobShifts.length > 0
@@ -685,5 +698,6 @@ if (typeof module !== "undefined" && module.exports) {
     computeTargetForYear,
     calcTargetMonthWeight,
     resolveTargetPayDate,
+    getDefaultTodayStr,
   };
 }
