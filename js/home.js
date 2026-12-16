@@ -312,61 +312,6 @@ const homeAnnualLimit = 1500000;
 
 let homeSelectedYear = null;
 
-function homeHoursLeftForYear(data, targetResult, todayStr, targetYear) {
-  const jobs = data.jobs ?? data.workplaces ?? [];
-  const [year, month, firstDay] = todayStr.split('-').map(Number);
-  const lastDay = new Date(year, month, 0).getDate();
-  const monthInfo = targetResult.monthList.find(item =>
-    item.year === year && item.month === month
-  );
-  const remainingYen = Math.max(
-    0,
-    (monthInfo?.target ?? 0) - (monthInfo?.registeredAmount ?? 0)
-  );
-
-  const remainingDates = [];
-  for (let day = firstDay; day <= lastDay; day += 1) {
-    remainingDates.push(
-      `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    );
-  }
-
-  return jobs.map((job, index) => {
-    const jobId = job.id ?? job.jobId ?? `job-${index}`;
-    const jobShifts = targetResult.normalizedShifts.filter(shift =>
-      String(shift.jobId) === String(jobId)
-    );
-    const averageHours = jobShifts.length > 0
-      ? jobShifts.reduce((sum, shift) => sum + shift.workHours, 0) / jobShifts.length
-      : 5;
-    const transport = Number(job.transport ?? job.transportFee ?? 0);
-    const wage = Number(job.money ?? job.hourlyWage ?? 0);
-    const effectiveHourlyWage =
-      wage + (averageHours > 0 ? transport / averageHours : 0);
-    const hasTargetYearPaydayLeft = remainingDates.some(date => {
-      if (targetResult.blockedSet.has(date)) return false;
-      const payday = resolveTargetPayDate(date, job);
-      return Number(payday.slice(0, 4)) === targetYear &&
-        targetResult.isAfterInputDate(payday);
-    });
-    const hours =
-      !hasTargetYearPaydayLeft || effectiveHourlyWage <= 0
-        ? 0
-        : Math.floor(Math.max(0, remainingYen / effectiveHourlyWage) * 2) / 2;
-
-    return {
-      jobId,
-      jobName: job.name ?? jobId,
-      targetYear,
-      effectiveHourlyWage,
-      remainingYen,
-      hours,
-      hasCurrentYearPaydayLeft: hasTargetYearPaydayLeft,
-    };
-  });
-}
-
-// データを受け取って、ホームの画面を作る
 function homeRender() {
   const yen = n => n.toLocaleString() + '円';   // 519200 → 519,200円
   let savedJobs = [];
@@ -378,6 +323,7 @@ function homeRender() {
   let jobsLoadError = '';
   let targetResult = null;
   let hoursLeftByJob = [];
+  let paidApplies = true;   // 「今年もらった額」を表示する年の収入に入れるか
   const currentDate = new Date();
   const currentYear = currentDate.getFullYear();
   const currentMonth = currentDate.getMonth() + 1;
@@ -416,26 +362,26 @@ function homeRender() {
         todayStr,
         homeSelectedYear
       );
-      hoursLeftByJob = homeHoursLeftForYear(
-        targetData,
-        targetResult,
-        todayStr,
-        homeSelectedYear
-      );
+      hoursLeftByJob = targetHoursLeft(targetData, todayStr);
       expectedIncome = targetResult.estimatedAnnualIncome;
-      selectedYearShiftIncome = expectedIncome -
-        (homeSelectedYear === currentYear ? currentYearIncome + otherIncome : 0);
+
+      // 入力日の年が表示する年より前なら、もらった額は入らない（target.js と同じルール）
+      const paidInputDate = savedData.settings.paidInputDate;
+      const paidYear = paidInputDate ? Number(paidInputDate.slice(0, 4)) : homeSelectedYear;
+      paidApplies = paidYear >= homeSelectedYear;
+      selectedYearShiftIncome = targetResult.normalizedShifts
+        .filter(s => s.payYear === homeSelectedYear && targetResult.isAfterInputDate(s.payday))
+        .reduce((sum, s) => sum + s.amount, 0);
 
       const currentMonthData = targetResult.monthList.find(month =>
         month.year === currentYear && month.month === currentMonth
       );
-      monthProgress = {
-        target: currentMonthData?.target ?? 0,
-        earned: currentMonthData?.registeredAmount ?? 0
-      };
-      monthly = Array.from({ length: 12 }, (_, index) => ({
-        month: `${index + 1}月`,
-        target: targetResult.monthlyTargets[index + 1] ?? 0
+      monthProgress = currentMonthData
+        ? { target: currentMonthData.target, earned: currentMonthData.registeredAmount }
+        : null;
+      monthly = targetResult.monthList.map(m => ({
+        month: `${m.year}年${m.month}月`,
+        target: m.target
       }));
 
       if (targetResult.warningLevel === 'red') {
@@ -459,15 +405,15 @@ function homeRender() {
     homeSelectedYear = currentYear;
   }
 
-  const displayedSalary = homeSelectedYear === currentYear ? currentYearIncome : 0;
-  const displayedOtherIncome = homeSelectedYear === currentYear ? otherIncome : 0;
+  const displayedSalary = paidApplies ? currentYearIncome : 0;
+  const displayedOtherIncome = paidApplies ? otherIncome : 0;
   const shiftIncome = selectedYearShiftIncome;
   const totalIncome = displayedSalary + shiftIncome + displayedOtherIncome;
   const ratio = totalIncome / homeAnnualLimit;
   const visibleRatio = Math.min(Math.max(ratio, 0), 1);
   const circleLength = 2 * Math.PI * 88;
   const circleOffset = circleLength * (1 - visibleRatio);
-  const remainingIncome = homeAnnualLimit - 1 - expectedIncome;
+  const remainingIncome = Math.max(0, homeAnnualLimit - 1 - expectedIncome);
   const monthTarget = monthProgress ? monthProgress.target : 0;
   const monthEarned = monthProgress ? monthProgress.earned : 0;
   const monthRatio = monthTarget > 0 ? monthEarned / monthTarget : 0;
@@ -620,15 +566,12 @@ function homeRender() {
       String(hours.jobId) === String(jobId)
     );
     const hoursItem = document.createElement('li');
-    const targetYearLabel = jobHours?.targetYear === 2027
-      ? '（2027年分）'
+    // 給料日が来年になるバイト先は「2027年分」のように年を添える
+    const targetYearLabel = jobHours && jobHours.targetYear !== currentYear
+      ? `（${jobHours.targetYear}年分）`
       : '';
-    const hoursText = jobHours && currentMonth === 12 && jobHours.hours === 0
-      ? '0'
-      : jobHours?.hours.toFixed(1);
-    const hoursPrefix = currentMonth === 12 ? '残り' : 'あと';
     hoursItem.textContent = jobHours
-      ? `${job.name}：${hoursPrefix}${hoursText}時間${targetYearLabel}`
+      ? `${job.name}：あと${jobHours.hours.toFixed(1)}時間${targetYearLabel}`
       : `${job.name}：今月の目安を計算できませんでした`;
     hoursList.appendChild(hoursItem);
 
