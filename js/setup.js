@@ -38,17 +38,21 @@ function setupReadJob() {
   if (!Number.isInteger(transport) || transport < 0) return '交通費を0円以上の整数で入れてください';
 
   const closing = document.getElementById('sjClosing').value;
+  const payDay = document.getElementById('sjPayDay').value;
   return {
     id: String.fromCharCode(65 + setupJobs.length),   // 1つ目は A、2つ目は B …
     name,
     money,
     closing: closing === 'end' ? 'end' : Number(closing),
     payMonth: Number(document.getElementById('sjPayMonth').value),
-    payDay: Number(document.getElementById('sjPayDay').value),
+    payDay: payDay === 'end' ? 'end' : Number(payDay),
     transport
   };
 }
-
+// 名前を画面に出すときに、< や > などをそのまま文字として出す
+function setupEscape(text) {
+  return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 // 今のステップの画面を作る
 function setupRender() {
   const box = document.getElementById('setup');
@@ -86,7 +90,7 @@ function setupRender() {
 
   } else {
     const listHtml = setupJobs
-      .map(j => `<li>${j.name}（時給 ${j.money.toLocaleString()}円）</li>`)
+      .map(j => `<li>${setupEscape(j.name)}（時給 ${j.money.toLocaleString()}円）</li>`)
       .join('');
     box.innerHTML = `
       <p class="setup-step">ステップ 3 / 3</p>
@@ -101,7 +105,7 @@ function setupRender() {
       <label>支払い
         <select id="sjPayMonth"><option value="1">翌月払い</option><option value="0">当月払い</option></select>
       </label>
-      <label>給料日 <select id="sjPayDay">${setupOptions(1, 31)}</select></label>
+      <label>給料日 <select id="sjPayDay"><option value="end">月末</option>${setupOptions(1, 31)}</select></label>
       <label>交通費（1回の出勤） <input id="sjTransport" type="number" min="0" value="0"> 円</label>
       <p id="setupError" class="setup-error"></p>
       <button id="setupAdd">このバイト先を追加</button>
