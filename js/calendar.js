@@ -252,6 +252,7 @@ calendarStyles.textContent = `
     color: #303740;
     font-weight: bold;
   }
+  .calendar-sheet input,
   .calendar-sheet select {
     box-sizing: border-box;
     width: 100%;
@@ -328,12 +329,6 @@ document.head.appendChild(calendarStyles);
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth() + 1;   // 1〜12
 
-// 30分刻みの時刻の選択肢（00:00〜23:30）
-const calendarTimeOptions = Array.from({ length: 48 }, (_, i) => {
-  const time = `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
-  return `<option value="${time}">${time}</option>`;
-}).join('');
- 
 // 表示している月のカレンダーを作る
 function calRender() {
   const firstDay = new Date(calYear, calMonth - 1, 1);
@@ -447,19 +442,13 @@ function calRender() {
         <select id="calendar-job" required></select>
       </label>
       <label for="calendar-start">開始時刻
-        <select id="calendar-start" required>${calendarTimeOptions}</select>
+        <input id="calendar-start" type="time" step="60" required>
       </label>
       <label for="calendar-end">終了時刻
-        <select id="calendar-end" required>${calendarTimeOptions}</select>
+        <input id="calendar-end" type="time" step="60" required>
       </label>
       <label for="calendar-break">休憩（分）
-        <select id="calendar-break">
-          <option value="0">なし</option>
-          <option value="30">30分</option>
-          <option value="60">60分</option>
-          <option value="90">90分</option>
-          <option value="120">120分</option>
-        </select>
+        <input id="calendar-break" type="number" min="0" step="1" inputmode="numeric" required>
       </label>
       <div class="calendar-sheet-actions">
         <button type="submit">保存</button>
@@ -481,7 +470,7 @@ function calRender() {
   });
   // 時刻や休憩を選び直したらエラー表示を解除する
   ['calendar-start', 'calendar-end', 'calendar-break'].forEach(id => {
-    document.getElementById(id).addEventListener('change', () => {
+    document.getElementById(id).addEventListener('input', () => {
       document.getElementById('calendar-end').setCustomValidity('');
     });
   });
