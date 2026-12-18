@@ -29,6 +29,7 @@ function loadData() {
 // データを保存する
 function saveData(data) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));   // データ → 文字にして保存
+  if (typeof appRefresh === 'function') appRefresh();          // 保存したらホームを計算し直す（app.js）
 }
 // ---- 開発用：仮のデータ（会議①のJSONの例をもとに、バイト先を2つにしたもの） ----
 const SAMPLE_DATA = {
