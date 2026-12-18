@@ -54,7 +54,7 @@ settingsSection.innerHTML = `
 
   <div class="settings-card settings-danger-zone">
     <h2>データ管理</h2>
-    <p>今年の給料・その他の収入とバイト先の登録を削除します。</p>
+    <p>給料・その他の収入・バイト先・シフト・入れない期間をすべて削除します。</p>
     <button id="clear-app-data" type="button" class="danger-button">データを全部消す</button>
   </div>
 `;
@@ -206,9 +206,12 @@ incomeForm.addEventListener('submit', event => {
     return;
   }
   const data = loadData();
+  // 「今年もらった額」を変えたときだけ、入力日を今日にする
+  if (paidSoFar !== (data.settings.paidSoFar ?? 0) || !data.settings.paidInputDate) {
+    data.settings.paidInputDate = setupToday();
+  }
   data.settings.paidSoFar = paidSoFar;
   data.settings.otherIncome = otherIncome;
-  data.settings.paidInputDate = setupToday();
   settingsSaveData(data);
 });
 
@@ -230,6 +233,11 @@ jobForm.addEventListener('submit', event => {
     return;
   }
   const data = loadData();
+  const duplicate = data.jobs.some((j, i) => j.name === name && i !== editingJobIndex);
+  if (duplicate) {
+    settingsShowMessage('同じ名前のバイト先がすでにあります。', true);
+    return;
+  }
   const job = {
     id: editingJobIndex === null
       ? `job-${Date.now()}`
@@ -270,7 +278,7 @@ jobList.addEventListener('click', event => {
     document.getElementById('cancel-job-edit').hidden = false;
     settingsSetJobFormOpen(true);
     jobNameInput.focus();
-  } else if (window.confirm(`「${data.jobs[index].name}」を削除しますか？`)) {
+  } else if (window.confirm(`「${data.jobs[index].name}」を削除しますか？\nこのバイト先のシフトもすべて消えます。`)) {
     const removedJobId = data.jobs[index].id;
     data.jobs.splice(index, 1);
     data.shifts = data.shifts.filter(shift =>
@@ -284,7 +292,7 @@ jobList.addEventListener('click', event => {
 document.getElementById('cancel-job-edit').addEventListener('click', settingsResetJobForm);
 
 document.getElementById('clear-app-data').addEventListener('click', () => {
-  if (!window.confirm('今年の給料・その他の収入とバイト先の登録をすべて削除しますか？')) return;
+  if (!window.confirm('給料・その他の収入・バイト先・シフト・入れない期間をすべて削除しますか？')) return;
   saveData(storageEmpty());
   settingsResetJobForm();
   settingsRender();
