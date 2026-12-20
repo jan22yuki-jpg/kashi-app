@@ -252,6 +252,7 @@ calendarStyles.textContent = `
     color: #303740;
     font-weight: bold;
   }
+  .calendar-sheet input,
   .calendar-sheet select {
     box-sizing: border-box;
     width: 100%;
@@ -328,12 +329,6 @@ document.head.appendChild(calendarStyles);
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth() + 1;   // 1〜12
 
-// 30分刻みの時刻の選択肢（00:00〜23:30）
-const calendarTimeOptions = Array.from({ length: 48 }, (_, i) => {
-  const time = `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
-  return `<option value="${time}">${time}</option>`;
-}).join('');
- 
 // 表示している月のカレンダーを作る
 function calRender() {
   const firstDay = new Date(calYear, calMonth - 1, 1);
@@ -447,19 +442,13 @@ function calRender() {
         <select id="calendar-job" required></select>
       </label>
       <label for="calendar-start">開始時刻
-        <select id="calendar-start" required>${calendarTimeOptions}</select>
+        <input id="calendar-start" type="time" step="60" required>
       </label>
       <label for="calendar-end">終了時刻
-        <select id="calendar-end" required>${calendarTimeOptions}</select>
+        <input id="calendar-end" type="time" step="60" required>
       </label>
       <label for="calendar-break">休憩（分）
-        <select id="calendar-break">
-          <option value="0">なし</option>
-          <option value="30">30分</option>
-          <option value="60">60分</option>
-          <option value="90">90分</option>
-          <option value="120">120分</option>
-        </select>
+        <input id="calendar-break" type="number" min="0" step="1" inputmode="numeric" required>
       </label>
       <div class="calendar-sheet-actions">
         <button type="submit">保存</button>
@@ -481,7 +470,7 @@ function calRender() {
   });
   // 時刻や休憩を選び直したらエラー表示を解除する
   ['calendar-start', 'calendar-end', 'calendar-break'].forEach(id => {
-    document.getElementById(id).addEventListener('change', () => {
+    document.getElementById(id).addEventListener('input', () => {
       document.getElementById('calendar-end').setCustomValidity('');
     });
   });
@@ -505,14 +494,6 @@ function calRender() {
       return;
     }
 
-    // 入れない期間の日なら、保存前に確認する（OKならそのまま登録）
-    const isUnavailable = calendarLoadPeriods().some(
-      p => p.start <= calendarSelectedDate && calendarSelectedDate <= p.end
-    );
-    if (isUnavailable && !window.confirm('この日は入れない期間です。シフトを登録しますか？')) {
-      return;
-    }
-
     const data = loadData();
     const shift = {
       date: calendarSelectedDate,
@@ -521,6 +502,22 @@ function calRender() {
       breakMin: Number(breakInput.value),
       jobId: jobSelect.value
     };
+    // 気になる点があれば、保存前に確認する（OKならそのまま登録）
+    const warnings = [];
+    const isUnavailable = calendarLoadPeriods().some(
+      p => p.start <= calendarSelectedDate && calendarSelectedDate <= p.end
+    );
+    if (isUnavailable) warnings.push('この日は入れない期間です。');
+    const overlaps = calendarFindOverlaps(shift, data.shifts, calendarEditingIndex);
+    if (overlaps.length) {
+      const list = overlaps.map(o => `${o.date.replaceAll('-', '/')} ${o.start}-${o.end}`).join('、');
+      warnings.push(`同じバイト先で、時間が重なるシフトがあります（${list}）。`);
+    }
+    if (warnings.length &&
+        !window.confirm(`${warnings.join('\n')}\nこのまま保存しますか？`)) {
+      return;
+    }
+
     if (calendarEditingIndex === null) {
       data.shifts.push(shift);
     } else {
@@ -627,6 +624,35 @@ function calendarSetupPeriods() {
     item.append(text, deleteButton);
     list.appendChild(item);
   });
+}
+
+// シフトの時間帯を、基準日からの分で表す（日またぎは終了を翌日にする）
+function calendarShiftRange(shift) {
+  const [year, month, day] = shift.date.split('-').map(Number);
+  const base = Date.UTC(year, month - 1, day) / 60000;
+  const start = calcToMinutes(shift.start);
+  let end = calcToMinutes(shift.end);
+  if (end <= start) end += 24 * 60;
+  return { start: base + start, end: base + end };
+}
+
+// 同じバイト先で、時間が重なる登録済みのシフトを探す
+// （ちょうど続いているだけ、例: 9-12 と 12-15 は重なりに数えない）
+function calendarFindOverlaps(newShift, shifts, ignoreIndex) {
+  try {
+    const range = calendarShiftRange(newShift);
+    return shifts.filter((shift, index) => {
+      if (index === ignoreIndex || String(shift.jobId) !== String(newShift.jobId)) return false;
+      try {
+        const other = calendarShiftRange(shift);
+        return range.start < other.end && other.start < range.end;
+      } catch (error) {
+        return false;
+      }
+    });
+  } catch (error) {
+    return [];
+  }
 }
 
 // 開始時刻が早い順に並べる（'9:00' の形でも正しく比べる）
