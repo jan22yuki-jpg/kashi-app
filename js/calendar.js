@@ -494,14 +494,6 @@ function calRender() {
       return;
     }
 
-    // 入れない期間の日なら、保存前に確認する（OKならそのまま登録）
-    const isUnavailable = calendarLoadPeriods().some(
-      p => p.start <= calendarSelectedDate && calendarSelectedDate <= p.end
-    );
-    if (isUnavailable && !window.confirm('この日は入れない期間です。シフトを登録しますか？')) {
-      return;
-    }
-
     const data = loadData();
     const shift = {
       date: calendarSelectedDate,
@@ -510,6 +502,22 @@ function calRender() {
       breakMin: Number(breakInput.value),
       jobId: jobSelect.value
     };
+    // 気になる点があれば、保存前に確認する（OKならそのまま登録）
+    const warnings = [];
+    const isUnavailable = calendarLoadPeriods().some(
+      p => p.start <= calendarSelectedDate && calendarSelectedDate <= p.end
+    );
+    if (isUnavailable) warnings.push('この日は入れない期間です。');
+    const overlaps = calendarFindOverlaps(shift, data.shifts, calendarEditingIndex);
+    if (overlaps.length) {
+      const list = overlaps.map(o => `${o.date.replaceAll('-', '/')} ${o.start}-${o.end}`).join('、');
+      warnings.push(`同じバイト先で、時間が重なるシフトがあります（${list}）。`);
+    }
+    if (warnings.length &&
+        !window.confirm(`${warnings.join('\n')}\nこのまま保存しますか？`)) {
+      return;
+    }
+
     if (calendarEditingIndex === null) {
       data.shifts.push(shift);
     } else {
@@ -616,6 +624,35 @@ function calendarSetupPeriods() {
     item.append(text, deleteButton);
     list.appendChild(item);
   });
+}
+
+// シフトの時間帯を、基準日からの分で表す（日またぎは終了を翌日にする）
+function calendarShiftRange(shift) {
+  const [year, month, day] = shift.date.split('-').map(Number);
+  const base = Date.UTC(year, month - 1, day) / 60000;
+  const start = calcToMinutes(shift.start);
+  let end = calcToMinutes(shift.end);
+  if (end <= start) end += 24 * 60;
+  return { start: base + start, end: base + end };
+}
+
+// 同じバイト先で、時間が重なる登録済みのシフトを探す
+// （ちょうど続いているだけ、例: 9-12 と 12-15 は重なりに数えない）
+function calendarFindOverlaps(newShift, shifts, ignoreIndex) {
+  try {
+    const range = calendarShiftRange(newShift);
+    return shifts.filter((shift, index) => {
+      if (index === ignoreIndex || String(shift.jobId) !== String(newShift.jobId)) return false;
+      try {
+        const other = calendarShiftRange(shift);
+        return range.start < other.end && other.start < range.end;
+      } catch (error) {
+        return false;
+      }
+    });
+  } catch (error) {
+    return [];
+  }
 }
 
 // 開始時刻が早い順に並べる（'9:00' の形でも正しく比べる）
