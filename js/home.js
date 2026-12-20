@@ -227,8 +227,26 @@ homeStyles.textContent = `
   .home-monthly-table tr:nth-child(even) {
     background: #f8fafc;
   }
-  .home-monthly-table td:last-child {
+  .home-monthly-table th {
+    padding: 8px;
+    border-bottom: 1px solid #edf0f4;
+    color: #667085;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .home-monthly-table th:not(:first-child),
+  .home-monthly-table td:not(:first-child) {
     text-align: right;
+  }
+  .home-monthly-table tr.is-over td {
+    color: #b71c1c;
+    font-weight: 600;
+  }
+  .home-over-note {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
   }
   .home-monthly-toggle {
     margin-top: 12px;
@@ -500,7 +518,8 @@ function homeRender() {
         : null;
       monthly = targetResult.monthList.map(m => ({
         month: `${m.year}年${m.month}月`,
-        target: m.target
+        target: m.target,
+        earned: m.registeredAmount
       }));
 
       if (targetResult.warningLevel === 'red') {
@@ -513,7 +532,10 @@ function homeRender() {
       } else if (targetResult.warningLevel === 'yellow') {
         warning = {
           className: 'warning-yellow',
-          message: targetResult.yellowAlerts.map(alert => alert.message).join(' / ')
+          message: monthly
+            .filter(m => m.earned > m.target)
+            .map(m => `${m.month}は目安を${yen(m.earned - m.target)}超えています`)
+            .join(' / ')
         };
       }
     } catch (error) {
@@ -556,10 +578,20 @@ function homeRender() {
     .join('');
 
   const monthlyRowsHtml = monthly
-    .map((m, index) => `<tr${index >= 3 ? ' hidden' : ''}><td>${m.month}</td><td>${Number.isFinite(m.target) ? yen(m.target) : '円'}</td></tr>`)
+    .map((m, index) => {
+      const over = Math.max(0, m.earned - m.target);
+      // 目安が0円で登録がある月は、割合が出せないので「超過」だけ出す
+      const rateText = m.target > 0 ? `${Math.round((m.earned / m.target) * 100)}%` : (m.earned > 0 ? '―' : '0%');
+      const overNote = over > 0 ? `<span class="home-over-note">${yen(over)}超過</span>` : '';
+      return `<tr${over > 0 ? ' class="is-over"' : ''}${index >= 3 ? ' hidden' : ''}>` +
+        `<td>${m.month}</td><td>${yen(m.target)}</td><td>${yen(m.earned)}</td>` +
+        `<td>${rateText}${overNote}</td></tr>`;
+    })
     .join('');
   const monthlyHtml = monthly.length > 0
-    ? `<table class="home-monthly-table"><tbody id="home-monthly-table-body">${monthlyRowsHtml}</tbody></table>
+    ? `<table class="home-monthly-table">
+        <thead><tr><th>月</th><th>目安</th><th>登録額</th><th>達成率</th></tr></thead>
+        <tbody id="home-monthly-table-body">${monthlyRowsHtml}</tbody></table>
       ${monthly.length > 3
         ? `<button id="home-monthly-toggle" class="home-monthly-toggle"
             type="button" aria-expanded="false" aria-controls="home-monthly-table-body">残りの月を表示</button>`

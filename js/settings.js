@@ -5,12 +5,12 @@ settingsSection.innerHTML = `
   <h1>設定</h1>
   <p id="settings-message" class="settings-message" role="status" hidden></p>
 
-  <form id="income-form" class="settings-card">
+  <form id="income-form" class="settings-card" novalidate>
     <h2>今年もらった給料</h2>
     <label for="current-year-income">今年もらった額（円）</label>
     <input id="current-year-income" type="number" min="0" step="1" required>
     <label for="other-income">その他の収入（円）</label>
-    <input id="other-income" type="number" min="0" step="1" value="0" required>
+    <input id="other-income" type="number" min="0" step="1" value="0">
     <div class="settings-actions"><button type="submit">保存</button></div>
   </form>
 
@@ -114,6 +114,12 @@ function settingsShowMessage(message, isError) {
   settingsMessage.classList.toggle('settings-error', Boolean(isError));
 }
 
+function settingsToday() {
+  const date = new Date();
+  const pad = value => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function settingsSetJobFormOpen(isOpen) {
   jobForm.hidden = !isOpen;
   jobFormToggle.setAttribute('aria-expanded', String(isOpen));
@@ -184,10 +190,24 @@ function settingsRender() {
 }
 
 function settingsSaveData(data) {
-  saveData(data);
+  const serializedData = JSON.stringify(data);
+  try {
+    saveData(data);
+  } catch (error) {
+    if (localStorage.getItem(STORAGE_KEY) !== serializedData) {
+      settingsShowMessage(`保存できませんでした: ${error.message}`, true);
+      return false;
+    }
+    settingsShowMessage(
+      `データは保存されましたが、画面の更新に失敗しました: ${error.message}`,
+      true
+    );
+    settingsRender();
+    return true;
+  }
+  settingsRender();
   settingsShowMessage('保存しました。', false);
-  settingsRenderJobs(data.jobs);
-  if (typeof homeRender === 'function') homeRender(homeDummy);
+  return true;
 }
 
 jobFormToggle.addEventListener('click', () => {
@@ -198,8 +218,20 @@ jobFormToggle.addEventListener('click', () => {
 
 incomeForm.addEventListener('submit', event => {
   event.preventDefault();
+  if (incomeInput.validity.badInput || incomeInput.value.trim() === '') {
+    settingsShowMessage('今年もらった額を数字で入力してください。', true);
+    incomeInput.focus();
+    return;
+  }
+  if (otherIncomeInput.validity.badInput) {
+    settingsShowMessage('その他の収入は数字で入力してください。', true);
+    otherIncomeInput.focus();
+    return;
+  }
   const paidSoFar = Number(incomeInput.value);
-  const otherIncome = Number(otherIncomeInput.value);
+  const otherIncome = otherIncomeInput.value.trim() === ''
+    ? 0
+    : Number(otherIncomeInput.value);
   if (!Number.isSafeInteger(paidSoFar) || paidSoFar < 0 ||
       !Number.isSafeInteger(otherIncome) || otherIncome < 0) {
     settingsShowMessage('給料とその他の収入は0以上の整数で入力してください。', true);
@@ -208,10 +240,13 @@ incomeForm.addEventListener('submit', event => {
   const data = loadData();
   // 「今年もらった額」を変えたときだけ、入力日を今日にする
   if (paidSoFar !== (data.settings.paidSoFar ?? 0) || !data.settings.paidInputDate) {
-    data.settings.paidInputDate = setupToday();
+    data.settings.paidInputDate = settingsToday();
   }
-  data.settings.paidSoFar = paidSoFar;
-  data.settings.otherIncome = otherIncome;
+  data.settings = {
+    ...data.settings,
+    paidSoFar,
+    otherIncome
+  };
   settingsSaveData(data);
 });
 
