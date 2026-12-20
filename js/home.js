@@ -304,6 +304,125 @@ homeStyles.textContent = `
       min-height: auto;
     }
   }
+  /* 可読性を優先した表示調整（ホーム画面内だけに適用） */
+  .home-dashboard {
+    max-width: 980px;
+  }
+  .home-dashboard h1 {
+    margin-bottom: 20px;
+  }
+  .home-data-note {
+    margin-bottom: 18px;
+    border: 1px solid #dde3e8;
+    border-left: 4px solid #3478d4;
+    border-radius: 8px;
+    background: #f7f9fb;
+  }
+  .home-income-card,
+  .home-summary-card,
+  .home-section {
+    border: 1px solid #dde2e7;
+    border-radius: 12px;
+    box-shadow: 0 3px 14px rgba(38, 48, 60, 0.055);
+  }
+  .home-income-card {
+    min-height: 330px;
+  }
+  .home-income-card h2,
+  .home-summary-card h2,
+  .home-section h2 {
+    color: #1f2935;
+  }
+  .home-estimate-year-label {
+    margin-top: 2px;
+  }
+  .home-estimate-year {
+    min-height: 38px;
+    border-radius: 8px;
+  }
+  .home-income-chart {
+    width: min(100%, 250px);
+  }
+  .home-income-chart-center strong {
+    font-size: clamp(28px, 5vw, 34px);
+  }
+  .home-income-breakdown {
+    width: 100%;
+    max-width: 420px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #f6f8fa;
+    text-align: center;
+  }
+  .home-summary-card {
+    min-height: 158px;
+  }
+  .home-summary-card strong {
+    font-size: clamp(26px, 4vw, 32px);
+  }
+  .home-section {
+    margin-top: 16px;
+  }
+  .home-month-progress-track {
+    height: 14px;
+  }
+  .home-month-progress-values strong {
+    font-size: 20px;
+  }
+  .home-monthly-table td {
+    padding: 14px 10px;
+  }
+  .home-jobs-list li {
+    grid-template-columns: minmax(120px, 0.7fr) minmax(180px, 1.3fr);
+    align-items: center;
+    min-height: 58px;
+    padding: 10px 12px;
+    border: 1px solid #e5e9ed;
+    border-radius: 8px;
+  }
+  .home-jobs-list li span {
+    text-align: right;
+  }
+  .home-monthly-toggle {
+    border-radius: 8px;
+  }
+  @media (max-width: 640px) {
+    .home-dashboard {
+      padding: 0;
+    }
+    .home-dashboard h1 {
+      margin: 4px 0 14px;
+    }
+    .home-primary-grid {
+      gap: 12px;
+    }
+    .home-income-card {
+      min-height: 310px;
+    }
+    .home-income-chart {
+      width: 220px;
+    }
+    .home-income-breakdown {
+      font-size: 12px;
+      line-height: 1.8;
+    }
+    .home-side-column {
+      grid-template-columns: 1fr;
+    }
+    .home-summary-card {
+      min-height: 120px;
+    }
+    .home-section {
+      padding: 16px 14px;
+    }
+    .home-jobs-list li {
+      grid-template-columns: 1fr;
+      gap: 4px;
+    }
+    .home-jobs-list li span {
+      text-align: left;
+    }
+  }
 `;
 document.head.appendChild(homeStyles);
 
