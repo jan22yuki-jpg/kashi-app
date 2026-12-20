@@ -1,4 +1,4 @@
-// 担当：山形
+// 担当：PM
 
 // 押されたタブの画面だけを表示する
 function showTab(name) {

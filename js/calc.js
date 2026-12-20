@@ -12,7 +12,8 @@
 //     transport … 交通費（出勤1回あたりの円。なければ 0）
 //   シフト shift:   { date: '2026-12-14', start: '17:00', end: '22:00', breakMin: 0, jobId: 'A' }
 //     date は働き始めた日。日をまたぐシフトもこの日の勤務として扱う。
-//   設定 settings:  { paidSoFar: 360000, paidInputDate: '2026-12-01' }
+//   設定 settings:  { paidSoFar: 360000, otherIncome: 0, paidInputDate: '2026-12-01' }
+//     otherIncome … その他の収入（円。バイト代以外の収入。なければ 0）
 
 const CALC_MINUTES_PER_DAY = 24 * 60;
 
@@ -179,24 +180,33 @@ function calcShiftIncome(shift, job) {
 //   data: loadData() で読み込んだデータ（settings・jobs・shifts を使う）
 //   year: 対象の年（例: 2027）
 // 見込み年収 = 今年もらった額（settings.paidSoFar）
+//            + その他の収入（settings.otherIncome）
 //            + 登録済みのシフトのうち、次の2つに当てはまる分の「日給＋交通費」
 //              ・給料日が対象の年
 //              ・給料日が「今年もらった額」を入力した日（settings.paidInputDate）より後
 // 入力した日までに支給された分は paidSoFar に入っているので、二重に数えない。
 // 入力した日がまだない（null）ときは、対象の年に支給される分を全部足す。
 // 入れない期間の日に登録したシフトも、そのまま数える。
+// 今年もらった額とその他の収入は「入力した日の年」の分なので、それより後の年には数えない
+// （例：2026/12/1 に入力した額は、2027年の見込み年収には入れない。target.js・home.js と同じ）。
 function calcExpectedIncome(data, year) {
   const paidSoFar = data.settings?.paidSoFar ?? 0;
+  const otherIncome = data.settings?.otherIncome ?? 0;
   const paidInputDate = data.settings?.paidInputDate ?? null;
   if (!Number.isInteger(paidSoFar) || paidSoFar < 0) {
     throw new Error(`今年もらった額は0以上の整数（円）で入れてください: ${paidSoFar}`);
+  }
+  if (!Number.isInteger(otherIncome) || otherIncome < 0) {
+    throw new Error(`その他の収入は0以上の整数（円）で入れてください: ${otherIncome}`);
   }
   if (paidInputDate !== null) calcParseDate(paidInputDate); // 形が正しいか確かめる
   if (!Number.isInteger(year)) {
     throw new Error(`対象の年を数字で入れてください: ${year}`);
   }
 
-  let total = paidSoFar;
+  // 入力した日の年が対象の年より前なら、今年もらった額とその他の収入は数えない
+  const inputYear = paidInputDate === null ? year : calcParseDate(paidInputDate).year;
+  let total = inputYear < year ? 0 : paidSoFar + otherIncome;
   for (const shift of data.shifts ?? []) {
     const job = calcFindJob(data.jobs, shift.jobId);
     const payDate = calcPayDate(shift.date, job);
