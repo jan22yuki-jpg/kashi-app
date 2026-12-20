@@ -164,9 +164,15 @@ calendarStyles.textContent = `
     display: block;
     margin-top: 4px;
     color: #1f2933;
-    font-size: 11px;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: clamp(8px, 2.8vw, 11px);   /* 画面の幅に合わせて小さくし、折り返さない */
     font-weight: bold;
-    overflow-wrap: anywhere;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+  .calendar-day-total-long {
+    font-size: clamp(7px, 2.3vw, 10px);   /* 桁が多いとき（例: 100,000円） */
   }
   .calendar-shift-chip {
     display: block;
@@ -319,7 +325,7 @@ calendarStyles.textContent = `
     }
     .calendar-table td {
       height: clamp(62px, 17vw, 82px);
-      padding: 5px;
+      padding: 5px 2px;
     }
   }
 `;
@@ -372,8 +378,9 @@ function calRender() {
         // その日の合計金額
         const pays = shifts.map(calendarGetShiftPay);
         const dayTotal = pays.includes(null) ? null : pays.reduce((sum, pay) => sum + pay, 0);
+        const totalText = calendarFormatPay(dayTotal);
         const totalHtml = shifts.length
-          ? `<span class="calendar-day-total">${calendarFormatPay(dayTotal)}</span>`
+          ? `<span class="calendar-day-total${totalText.length >= 8 ? ' calendar-day-total-long' : ''}">${totalText}</span>`
           : '';
         const weekdayClass =
           weekday === 0 ? ' calendar-sunday'
