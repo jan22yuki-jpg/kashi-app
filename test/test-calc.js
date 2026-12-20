@@ -146,6 +146,68 @@ test('計算①', '見込み年収：入力日までに支給の分（2月勤務
 });
 
 // ------------------------------------------------------------
+// 5. その他の収入と、年の切り替わり（12/16 会議で担当になった分）
+// ------------------------------------------------------------
+test('計算①', 'その他の収入：テストケース1＋その他の収入50,000円で見込み年収531,000円', () => {
+  const data = calcTestData(calcTestMarchShifts(), [calcTestJobA()]);
+  data.settings.otherIncome = 50000;
+  return { expected: 531000, actual: calcExpectedIncome(data, 2027) };
+});
+
+// 12月のデータ：2026/12/1 に今年もらった額1,200,000円・その他の収入30,000円を入力。
+// A店で12/20に5時間（5,500円）。A店は翌月払いなので2027/1/25支給。
+function calcTestDecemberData() {
+  return {
+    settings: { paidSoFar: 1200000, otherIncome: 30000, paidInputDate: '2026-12-01' },
+    jobs: [calcTestJobA()],
+    shifts: [calcTestShift('2026-12-20')],
+    blockedPeriods: []
+  };
+}
+
+test('計算①', '年の切り替わり：2026年に入力した額は2027年に数えない（2027年の見込み年収5,500円）', () => {
+  return { expected: 5500, actual: calcExpectedIncome(calcTestDecemberData(), 2027) };
+});
+
+test('計算①', '年の切り替わり：2026年の見込み年収は1,230,000円（12/20の分は2027年に支給）', () => {
+  return { expected: 1230000, actual: calcExpectedIncome(calcTestDecemberData(), 2026) };
+});
+
+// ------------------------------------------------------------
+// 6. 見込み年収がそろうか（calc.js と target.js で同じになるか）
+//    target.js は test.html では calc.js の後に読み込まれる。Node.js では calc.js だけなので、このテストは飛ばす。
+// ------------------------------------------------------------
+if (typeof computeTargetForYear === 'function') {
+  test('計算①', 'そろうか：テストケース12の見込み年収が target.js と同じ（519,200円）', () => {
+    const data = calcTestData([...calcTestMarchShifts(), ...calcTestBShifts()], [calcTestJobA(500), calcTestJobB(300)]);
+    return {
+      expected: computeTargetForYear(data, '2027-04-01').estimatedAnnualIncome,
+      actual: calcExpectedIncome(data, 2027)
+    };
+  });
+
+  test('計算①', 'そろうか：12月（入力日が去年）でも target.js と同じ（2027年）', () => {
+    const data = calcTestDecemberData();
+    data.settings.otherIncome = 0;   // target.js はその他の収入を足さないので、ここでは0でそろえる
+    return {
+      expected: computeTargetForYear(data, '2026-12-14', 2027).estimatedAnnualIncome,
+      actual: calcExpectedIncome(data, 2027)
+    };
+  });
+
+  test('計算①', 'そろうか：その他の収入50,000円を、ホームと同じ渡し方にすると target.js と同じ', () => {
+    const data = calcTestData(calcTestMarchShifts(), [calcTestJobA()]);
+    data.settings.otherIncome = 50000;
+    // home.js は「今年もらった額＋その他の収入」を paidSoFar にして target.js に渡している
+    const homeStyle = { ...data, settings: { ...data.settings, paidSoFar: 360000 + 50000 } };
+    return {
+      expected: computeTargetForYear(homeStyle, '2027-04-01').estimatedAnnualIncome,
+      actual: calcExpectedIncome(data, 2027)
+    };
+  });
+}
+
+// ------------------------------------------------------------
 // Node.js で動かしたときだけ：test.html と同じ比べ方で結果を表示する
 // ------------------------------------------------------------
 if (calcTestInNode) {
