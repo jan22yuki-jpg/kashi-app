@@ -23,6 +23,20 @@ calendarStyles.textContent = `
     text-align: center;
     font-size: clamp(22px, 5vw, 28px);
   }
+  .calendar-heading select {
+    min-height: 44px;
+    padding: 2px 6px;
+    border: 1px solid #cbd2d9;
+    border-radius: 4px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    font-size: clamp(18px, 5vw, 24px);
+    cursor: pointer;
+  }
+  .calendar-wrap {
+    touch-action: pan-y;   /* 縦スクロールはそのまま、横の動きはスワイプに使う */
+  }
   .calendar-nav-button {
     width: 48px;
     height: 48px;
@@ -416,7 +430,10 @@ function calRender() {
 <div class="calendar-wrap">
   <div class="calendar-heading">
     <button id="calPrev" class="calendar-nav-button" type="button" aria-label="前の月">＜</button>
-    <h1>${calYear}年${calMonth}月</h1>
+    <h1>
+      <select id="calYearSelect" aria-label="年">${calendarYearOptions()}</select>年
+      <select id="calMonthSelect" aria-label="月">${calendarMonthOptions()}</select>月
+    </h1>
     <button id="calNext" class="calendar-nav-button" type="button" aria-label="次の月">＞</button>
   </div>
   <table class="calendar-table" aria-label="${calYear}年${calMonth}月のカレンダー">
@@ -538,21 +555,68 @@ function calRender() {
 
   calendarSetupPeriods();
 
-  // 前の月へ
-  document.getElementById('calPrev').onclick = () => {
-    calMonth--;
-    if (calMonth === 0) { calMonth = 12; calYear--; }
+  // 年・月のダイヤル（スマホでは回して選ぶ形で開く）
+  document.getElementById('calYearSelect').addEventListener('change', event => {
+    calYear = Number(event.target.value);
     calRender();
-  };
- 
-  // 次の月へ
-  document.getElementById('calNext').onclick = () => {
-    calMonth++;
-    if (calMonth === 13) { calMonth = 1; calYear++; }
+  });
+  document.getElementById('calMonthSelect').addEventListener('change', event => {
+    calMonth = Number(event.target.value);
     calRender();
-  };
+  });
+
+  // 前の月・次の月
+  document.getElementById('calPrev').onclick = () => calendarShiftMonth(-1);
+  document.getElementById('calNext').onclick = () => calendarShiftMonth(1);
+
+  // 横スワイプで月を変える（左へ → 次の月、右へ → 前の月）
+  const wrap = document.querySelector('.calendar-wrap');
+  let touchStart = null;
+  wrap.addEventListener('touchstart', event => {
+    const touch = event.touches[0];
+    touchStart = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+  }, { passive: true });
+  wrap.addEventListener('touchend', event => {
+    if (!touchStart) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - touchStart.x;
+    const dy = touch.clientY - touchStart.y;
+    touchStart = null;
+    // 横に50px以上、かつ縦より十分大きく動いたときだけ
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      calendarShiftMonth(dx < 0 ? 1 : -1);
+    }
+  });
 }
  
+// 月を n か月ずらす（年をまたいでもよい）
+function calendarShiftMonth(n) {
+  const index = calYear * 12 + (calMonth - 1) + n;
+  calYear = Math.floor(index / 12);
+  calMonth = (index % 12) + 1;
+  calRender();
+}
+
+// 年のダイヤルの選択肢（今年の前後5年と、表示中の年の前後5年）
+function calendarYearOptions() {
+  const thisYear = new Date().getFullYear();
+  const from = Math.min(thisYear, calYear) - 5;
+  const to = Math.max(thisYear, calYear) + 5;
+  let html = '';
+  for (let year = from; year <= to; year++) {
+    html += `<option value="${year}"${year === calYear ? ' selected' : ''}>${year}</option>`;
+  }
+  return html;
+}
+
+function calendarMonthOptions() {
+  let html = '';
+  for (let month = 1; month <= 12; month++) {
+    html += `<option value="${month}"${month === calMonth ? ' selected' : ''}>${month}</option>`;
+  }
+  return html;
+}
+
 let calendarSelectedDate = null;
 let calendarEditingIndex = null;   // 編集中のシフト（新規登録なら null）
 
