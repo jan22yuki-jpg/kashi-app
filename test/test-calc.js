@@ -53,8 +53,8 @@ function calcTestData(shifts, jobs) {
 // ------------------------------------------------------------
 // 1. 勤務時間と日給（calcDayPay）
 // ------------------------------------------------------------
-test('計算①', 'テストケース8：22:00〜2:00、休憩30分で日給3,850円', () => {
-  const job = { id: 'A', money: 1100, transport: 0 };
+test('計算①', 'テストケース8：22:00〜2:00、休憩30分、深夜手当なし（0%）で日給3,850円', () => {
+  const job = { id: 'A', money: 1100, nightRate: 0, transport: 0 };
   const shift = { date: '2027-03-01', start: '22:00', end: '02:00', breakMin: 30, jobId: 'A' };
   return { expected: 3850, actual: calcDayPay(shift, job) };
 });
@@ -68,11 +68,14 @@ test('計算①', '日給：休憩45分（17:00〜22:00、時給1,100円）で4�
   return { expected: 4675, actual: calcDayPay(shift, calcTestJobA()) };
 });
 
-test('計算①', '日給：30分刻みでない時刻（17:15）はエラーになる', () => {
-  const shift = { date: '2027-04-03', start: '17:15', end: '22:00', breakMin: 0, jobId: 'A' };
-  let actual = 'エラーにならない';
-  try { calcDayPay(shift, calcTestJobA()); } catch (e) { actual = 'エラー'; }
-  return { expected: 'エラー', actual };
+test('計算①', '日給：1分刻みの時刻もOK（17:15〜21:45、休憩なし、時給1,100円）で4時間30分、4,950円', () => {
+  const shift = { date: '2027-04-03', start: '17:15', end: '21:45', breakMin: 0, jobId: 'A' };
+  return { expected: 4950, actual: calcDayPay(shift, calcTestJobA()) };
+});
+
+test('計算①', '日給：17:01〜22:00（4時間59分、時給1,100円）は5,481.66…円なので切り捨てて5,481円', () => {
+  const shift = { date: '2027-04-03', start: '17:01', end: '22:00', breakMin: 0, jobId: 'A' };
+  return { expected: 5481, actual: calcDayPay(shift, calcTestJobA()) };
 });
 
 // ------------------------------------------------------------
@@ -206,6 +209,177 @@ if (typeof computeTargetForYear === 'function') {
     };
   });
 }
+
+// ------------------------------------------------------------
+// 7. 土日祝の時給と深夜手当（12/26 会議）
+//    計算の例のバイト先：時給1,100円・土日祝の時給1,200円・深夜手当25%。
+//    2027/1/8 は金曜、1/9 は土曜、1/10 は日曜、1/11 は成人の日（祝日）、1/12 は火曜。
+// ------------------------------------------------------------
+function calcTestJobN(changes = {}) {
+  return {
+    id: 'N', name: '計算の例の店', money: 1100, weekendMoney: 1200, nightRate: 25,
+    closing: 'end', payMonth: 1, payDay: 25, transportType: 'shift', transport: 0, ...changes
+  };
+}
+
+function calcTestShiftN(date, start, end, breakMin = 0) {
+  return { date, start, end, breakMin, jobId: 'N' };
+}
+
+test('計算①', '計算の例1：2027/1/8（金）17:00〜23:00 は通常300分・深夜60分で6,875円', () => {
+  return { expected: 6875, actual: calcDayPay(calcTestShiftN('2027-01-08', '17:00', '23:00'), calcTestJobN()) };
+});
+
+test('計算①', '計算の例2：2027/1/9（土）17:00〜23:00 は土日祝の時給1,200円で7,500円', () => {
+  return { expected: 7500, actual: calcDayPay(calcTestShiftN('2027-01-09', '17:00', '23:00'), calcTestJobN()) };
+});
+
+// 祝日は holidays.js（山形）が読み込まれているときだけ確かめる（Node.js では飛ばす）
+if (typeof holidayIs === 'function') {
+  test('計算①', '計算の例3：2027/1/11（月・成人の日）17:00〜23:00 は祝日なので7,500円', () => {
+    return { expected: 7500, actual: calcDayPay(calcTestShiftN('2027-01-11', '17:00', '23:00'), calcTestJobN()) };
+  });
+}
+
+test('計算①', '計算の例4：2026/12/22（火）22:00〜02:00、休憩30分は深夜210分で4,812円（4,812.5を切り捨て）', () => {
+  return { expected: 4812, actual: calcDayPay(calcTestShiftN('2026-12-22', '22:00', '02:00', 30), calcTestJobN()) };
+});
+
+test('計算①', '平日：2027/1/12（火）17:00〜23:00 は祝日の次の日でも平日の時給で6,875円', () => {
+  return { expected: 6875, actual: calcDayPay(calcTestShiftN('2027-01-12', '17:00', '23:00'), calcTestJobN()) };
+});
+
+test('計算①', '日曜：2027/1/10（日）17:00〜23:00 は7,500円', () => {
+  return { expected: 7500, actual: calcDayPay(calcTestShiftN('2027-01-10', '17:00', '23:00'), calcTestJobN()) };
+});
+
+test('計算①', '土日祝の時給が空（null）なら、土曜でも平日と同じ6,875円', () => {
+  const job = calcTestJobN({ weekendMoney: null });
+  return { expected: 6875, actual: calcDayPay(calcTestShiftN('2027-01-09', '17:00', '23:00'), job) };
+});
+
+test('計算①', '日をまたぐ：金曜22:00〜土曜02:00 は開始日（金）の時給で、深夜240分で5,500円', () => {
+  return { expected: 5500, actual: calcDayPay(calcTestShiftN('2027-01-08', '22:00', '02:00'), calcTestJobN()) };
+});
+
+test('計算①', '日をまたぐ：日曜22:00〜月曜02:00 は開始日（日）の土日祝の時給で6,000円', () => {
+  return { expected: 6000, actual: calcDayPay(calcTestShiftN('2027-01-10', '22:00', '02:00'), calcTestJobN()) };
+});
+
+test('計算①', '早朝：04:00〜09:00 は深夜60分（4〜5時）・通常240分で5,775円', () => {
+  return { expected: 5775, actual: calcDayPay(calcTestShiftN('2027-01-12', '04:00', '09:00'), calcTestJobN()) };
+});
+
+test('計算①', '夜通し：21:00〜06:00、休憩60分は休憩を通常の分から引き、通常60分・深夜420分で10,725円', () => {
+  return { expected: 10725, actual: calcDayPay(calcTestShiftN('2027-01-12', '21:00', '06:00', 60), calcTestJobN()) };
+});
+
+test('計算①', '休憩：21:30〜01:00、休憩60分は通常の30分で足りない分を深夜から引き、深夜150分で3,437円', () => {
+  return { expected: 3437, actual: calcDayPay(calcTestShiftN('2027-01-12', '21:30', '01:00', 60), calcTestJobN()) };
+});
+
+test('計算①', '分け方：22:00〜02:00、休憩30分は { normal: 0, night: 210 }', () => {
+  return { expected: { normal: 0, night: 210 }, actual: calcSplitMinutes(calcTestShiftN('2026-12-22', '22:00', '02:00', 30)) };
+});
+
+test('計算①', '深夜手当30%のバイト先：22:00〜23:00 は1,100円×1.3で1,430円', () => {
+  return { expected: 1430, actual: calcDayPay(calcTestShiftN('2027-01-12', '22:00', '23:00'), calcTestJobN({ nightRate: 30 })) };
+});
+
+test('計算①', '1分刻み＋深夜：21:45〜22:15 は通常15分・深夜15分で618円（618.75を切り捨て）', () => {
+  return { expected: 618, actual: calcDayPay(calcTestShiftN('2027-01-12', '21:45', '22:15'), calcTestJobN()) };
+});
+
+test('計算①', '古いデータ（土日祝の時給・深夜手当・交通費の種類の項目がない）：土曜17:00〜23:00 は平日の時給・深夜25%で6,875円', () => {
+  const oldJob = { id: 'A', name: 'A店', money: 1100, closing: 'end', payMonth: 1, payDay: 25, transport: 0 };
+  return { expected: 6875, actual: calcDayPay(calcTestShiftN('2027-01-09', '17:00', '23:00'), oldJob) };
+});
+
+test('計算①', 'まちがった値：深夜手当の割合が -5 や 25.5、土日祝の時給が 0 ならエラー', () => {
+  const shift = calcTestShiftN('2027-01-09', '17:00', '23:00');
+  const results = [{ nightRate: -5 }, { nightRate: 25.5 }, { weekendMoney: 0 }].map(changes => {
+    try { calcDayPay(shift, calcTestJobN(changes)); return 'エラーにならない'; } catch (e) { return 'エラー'; }
+  });
+  return { expected: ['エラー', 'エラー', 'エラー'], actual: results };
+});
+
+// ------------------------------------------------------------
+// 8. 交通費の種類（1回ごと・1か月ごと・なし）（12/26 会議）
+//    C店：時給1,100円・末締め・翌月25日払い・交通費1か月8,000円。シフトは 17:00〜22:00（5,500円）。
+//    1/9・1/20 の勤務は 2/25 支給、2/3 は 3/25 支給、12/10 は 2028/1/25 支給。
+// ------------------------------------------------------------
+function calcTestJobC(changes = {}) {
+  return {
+    id: 'C', name: 'C店', money: 1100, weekendMoney: null, nightRate: 25,
+    closing: 'end', payMonth: 1, payDay: 25, transportType: 'month', transport: 8000, ...changes
+  };
+}
+
+function calcTestMonthData(settings) {
+  return {
+    settings,
+    jobs: [calcTestJobC()],
+    shifts: ['2027-01-09', '2027-01-20', '2027-02-03', '2027-12-10'].map(d => calcTestShift(d, 'C')),
+    blockedPeriods: []
+  };
+}
+
+test('計算①', '1回分：交通費が「1か月ごと」なら、1回分は日給だけ（5,500円）', () => {
+  return { expected: 5500, actual: calcShiftIncome(calcTestShift('2027-04-05', 'C'), calcTestJobC()) };
+});
+
+test('計算①', '1回分：交通費が「なし」なら、金額が残っていても日給だけ（5,500円）', () => {
+  return { expected: 5500, actual: calcShiftIncome(calcTestShift('2027-04-05', 'C'), calcTestJobC({ transportType: 'none', transport: 500 })) };
+});
+
+test('計算①', '1回分：古いデータ（交通費の種類がない）は「1回ごと」として6,000円', () => {
+  return { expected: 6000, actual: calcShiftIncome(calcTestShift('2027-04-05'), calcTestJobA(500)) };
+});
+
+test('計算①', '1か月ごとの交通費：シフトのある給料日（2/25・3/25）ごとに8,000円。同じ給料日の2回目と、来年支給の分は出さない', () => {
+  const data = calcTestMonthData({ paidSoFar: 0, paidInputDate: '2027-01-01' });
+  return {
+    expected: [
+      { payDate: '2027-02-25', jobId: 'C', amount: 8000 },
+      { payDate: '2027-03-25', jobId: 'C', amount: 8000 }
+    ],
+    actual: calcMonthTransport(data, 2027)
+  };
+});
+
+test('計算①', '1か月ごとの交通費：2028年には 2028/1/25 の1件だけ', () => {
+  const data = calcTestMonthData({ paidSoFar: 0, paidInputDate: '2027-01-01' });
+  return { expected: [{ payDate: '2028-01-25', jobId: 'C', amount: 8000 }], actual: calcMonthTransport(data, 2028) };
+});
+
+test('計算①', '1か月ごとの交通費：0円のバイト先は一覧に出さない', () => {
+  const data = calcTestMonthData({ paidSoFar: 0, paidInputDate: '2027-01-01' });
+  data.jobs = [calcTestJobC({ transport: 0 })];
+  return { expected: [], actual: calcMonthTransport(data, 2027) };
+});
+
+test('計算①', '見込み年収：シフト3回（16,500円）＋1か月ごとの交通費2回（16,000円）で32,500円', () => {
+  const data = calcTestMonthData({ paidSoFar: 0, paidInputDate: '2027-01-01' });
+  return { expected: 32500, actual: calcExpectedIncome(data, 2027) };
+});
+
+test('計算①', '見込み年収：2/25 に「今年もらった額」19,000円（1月分＋交通費）を入れたら、2/25 の交通費は二重に足さず32,500円', () => {
+  const data = calcTestMonthData({ paidSoFar: 19000, paidInputDate: '2027-02-25' });
+  return { expected: 32500, actual: calcExpectedIncome(data, 2027) };
+});
+
+test('計算①', '見込み年収：1回ごと（A店、交通費500円）と1か月ごと（C店）の掛け持ち', () => {
+  const data = calcTestMonthData({ paidSoFar: 0, paidInputDate: '2027-01-01' });
+  data.jobs.push(calcTestJobA(500));
+  data.shifts.push(calcTestShift('2027-01-15'), calcTestShift('2027-01-16')); // A店：各6,000円、2/25 支給
+  return { expected: 32500 + 12000, actual: calcExpectedIncome(data, 2027) };
+});
+
+test('計算①', 'まちがった値：交通費の種類が \'week\' ならエラー', () => {
+  let actual = 'エラーにならない';
+  try { calcShiftIncome(calcTestShift('2027-04-05', 'C'), calcTestJobC({ transportType: 'week' })); } catch (e) { actual = 'エラー'; }
+  return { expected: 'エラー', actual };
+});
 
 // ------------------------------------------------------------
 // Node.js で動かしたときだけ：test.html と同じ比べ方で結果を表示する
