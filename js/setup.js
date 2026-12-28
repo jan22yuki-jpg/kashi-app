@@ -32,9 +32,19 @@ function setupStart() {
 function setupReadJob() {
   const name = document.getElementById('sjName').value.trim();
   const money = Number(document.getElementById('sjMoney').value);
-  const transport = Number(document.getElementById('sjTransport').value);
+  const weekendText = document.getElementById('sjWeekendMoney').value.trim();
+  const weekendMoney = weekendText === '' ? null : Number(weekendText);   // 空なら平日と同じ（null）
+  const nightRate = Number(document.getElementById('sjNightRate').value);
+  const transportType = document.getElementById('sjTransportType').value;   // 'shift'・'month'・'none'
+  const transport = transportType === 'none' ? 0 : Number(document.getElementById('sjTransport').value);
   if (!name) return '名前を入れてください';
   if (!Number.isInteger(money) || money <= 0) return '時給を1円以上の整数で入れてください';
+  if (weekendMoney !== null && (!Number.isInteger(weekendMoney) || weekendMoney <= 0)) {
+    return '土日祝の時給は1円以上の整数で入れてください（平日と同じなら空のまま）';
+  }
+  if (!Number.isInteger(nightRate) || nightRate < 0 || nightRate > 100) {
+    return '深夜手当の割合は0〜100の整数で入れてください（手当がなければ 0）';
+  }
   if (!Number.isInteger(transport) || transport < 0) return '交通費を0円以上の整数で入れてください';
 
   const closing = document.getElementById('sjClosing').value;
@@ -43,11 +53,35 @@ function setupReadJob() {
     id: String.fromCharCode(65 + setupJobs.length),   // 1つ目は A、2つ目は B …
     name,
     money,
+    weekendMoney,
+    nightRate,
     closing: closing === 'end' ? 'end' : Number(closing),
     payMonth: Number(document.getElementById('sjPayMonth').value),
     payDay: payDay === 'end' ? 'end' : Number(payDay),
+    transportType,
     transport
   };
+}
+
+// 追加したバイト先の一覧に出す文（入れた値を確かめられるように）
+function setupJobText(j) {
+  const parts = [`時給 ${j.money.toLocaleString()}円`];
+  if (j.weekendMoney !== null) parts.push(`土日祝 ${j.weekendMoney.toLocaleString()}円`);
+  parts.push(`深夜 ${j.nightRate}%`);
+  if (j.transportType === 'shift') parts.push(`交通費 1回 ${j.transport.toLocaleString()}円`);
+  if (j.transportType === 'month') parts.push(`交通費 1か月 ${j.transport.toLocaleString()}円`);
+  if (j.transportType === 'none') parts.push('交通費なし');
+  return parts.join('・');
+}
+
+// 交通費の種類に合わせて、金額の欄の名前を変える（「なし」なら金額は入れない）
+function setupTransportLabel() {
+  const type = document.getElementById('sjTransportType').value;
+  const input = document.getElementById('sjTransport');
+  document.getElementById('sjTransportUnit').textContent =
+    type === 'month' ? '交通費（1か月の金額）' : '交通費（1回の出勤）';
+  input.disabled = type === 'none';
+  if (type === 'none') input.value = 0;
 }
 // 名前を画面に出すときに、< や > などをそのまま文字として出す
 function setupEscape(text) {
@@ -90,7 +124,7 @@ function setupRender() {
 
   } else {
     const listHtml = setupJobs
-      .map(j => `<li>${setupEscape(j.name)}（時給 ${j.money.toLocaleString()}円）</li>`)
+      .map(j => `<li>${setupEscape(j.name)}（${setupJobText(j)}）</li>`)
       .join('');
     box.innerHTML = `
       <p class="setup-step">ステップ 3 / 3</p>
@@ -99,6 +133,8 @@ function setupRender() {
       ${setupJobs.length ? `<p>追加したバイト先</p><ul>${listHtml}</ul>` : ''}
       <label>名前 <input id="sjName" type="text" placeholder="例：カフェ"></label>
       <label>時給 <input id="sjMoney" type="number" min="1"> 円</label>
+      <label>土日祝の時給 <input id="sjWeekendMoney" type="number" min="1" placeholder="平日と同じなら空"> 円</label>
+      <label>深夜手当（22時〜翌5時）の割合 <input id="sjNightRate" type="number" min="0" max="100" value="25"> %（手当がなければ 0）</label>
       <label>締め日
         <select id="sjClosing"><option value="end">月末</option>${setupOptions(1, 28)}</select>
       </label>
@@ -106,7 +142,14 @@ function setupRender() {
         <select id="sjPayMonth"><option value="1">翌月払い</option><option value="0">当月払い</option></select>
       </label>
       <label>給料日 <select id="sjPayDay"><option value="end">月末</option>${setupOptions(1, 31)}</select></label>
-      <label>交通費（1回の出勤） <input id="sjTransport" type="number" min="0" value="0"> 円</label>
+      <label>交通費の種類
+        <select id="sjTransportType">
+          <option value="shift">1回ごと</option>
+          <option value="month">1か月ごと</option>
+          <option value="none">なし</option>
+        </select>
+      </label>
+      <label><span id="sjTransportUnit">交通費（1回の出勤）</span> <input id="sjTransport" type="number" min="0" value="0"> 円</label>
       <p id="setupError" class="setup-error"></p>
       <button id="setupAdd">このバイト先を追加</button>
       <div>
@@ -114,6 +157,8 @@ function setupRender() {
         <button id="setupFinish">完了</button>
       </div>
     `;
+
+    document.getElementById('sjTransportType').onchange = setupTransportLabel;
 
     document.getElementById('setupAdd').onclick = () => {
       const job = setupReadJob();
