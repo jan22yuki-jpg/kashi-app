@@ -396,8 +396,10 @@ function calRender() {
         const totalHtml = shifts.length
           ? `<span class="calendar-day-total${totalText.length >= 8 ? ' calendar-day-total-long' : ''}">${totalText}</span>`
           : '';
+        const isHoliday = calendarIsHoliday(dateKey);
+        // 祝日は、土曜でも日曜と同じ赤にする
         const weekdayClass =
-          weekday === 0 ? ' calendar-sunday'
+          weekday === 0 || isHoliday ? ' calendar-sunday'
           : weekday === 6 ? ' calendar-saturday'
           : '';
         const todayClass = isToday(calYear, calMonth, day) ? ' calendar-today' : '';
@@ -415,7 +417,7 @@ function calRender() {
         const nextYearHtml = nextYearNames.length
           ? '<span class="calendar-nextyear-mark">来年分</span>'
           : '';
-        cells += `<td class="${weekdayClass}${todayClass}${unavailableClass}" aria-label="${calYear}年${calMonth}月${day}日${unavailable ? '（入れない日）' : ''}">
+        cells += `<td class="${weekdayClass}${todayClass}${unavailableClass}" aria-label="${calYear}年${calMonth}月${day}日${isHoliday ? '（祝日）' : ''}${unavailable ? '（入れない日）' : ''}">
           <button class="calendar-day-button" type="button" data-calendar-date="${dateKey}">
             ${dayHtml}${nextYearHtml}${totalHtml}${shiftHtml}
           </button>
@@ -589,6 +591,78 @@ function calRender() {
   });
 }
  
+// ---- 祝日 ----
+// holidays.js の一覧にある年（2026・2027年など）は、その一覧（内閣府の表）を使う。
+// 一覧にない年は、祝日法のルールから計算した祝日を使う。
+function calendarIsHoliday(dateKey) {
+  const year = Number(dateKey.slice(0, 4));
+  const listed = typeof HOLIDAY_DATES !== 'undefined' &&
+    HOLIDAY_DATES.some(date => date.startsWith(`${year}-`));
+  if (listed) return holidayIs(dateKey);
+  return calendarGetHolidays(year).has(dateKey);
+}
+
+const calendarHolidayCache = new Map();
+
+// その年の祝日（振替休日・国民の休日を含む）を 'YYYY-MM-DD' の集まりで返す
+// （2007年以降の祝日法に合わせた計算。2019〜2021年の特例にも対応）
+function calendarGetHolidays(year) {
+  if (calendarHolidayCache.has(year)) return calendarHolidayCache.get(year);
+
+  const pad = n => String(n).padStart(2, '0');
+  const key = (month, day) => `${year}-${pad(month)}-${pad(day)}`;
+  const shift = (month, day, n) => {
+    const date = new Date(year, month - 1, day + n);
+    return key(date.getMonth() + 1, date.getDate());
+  };
+  // month月の第n月曜日の日にち
+  const nthMonday = (month, n) =>
+    1 + ((8 - new Date(year, month - 1, 1).getDay()) % 7) + 7 * (n - 1);
+
+  const holidays = new Set();
+  const add = (month, day) => holidays.add(key(month, day));
+
+  add(1, 1);                                   // 元日
+  add(1, nthMonday(1, 2));                     // 成人の日
+  add(2, 11);                                  // 建国記念の日
+  if (year >= 2020) add(2, 23);                // 天皇誕生日
+  add(3, Math.floor(20.8431 + 0.242194 * (year - 1980)) - Math.floor((year - 1980) / 4));   // 春分の日
+  add(4, 29);                                  // 昭和の日
+  add(5, 3); add(5, 4); add(5, 5);             // 憲法記念日・みどりの日・こどもの日
+  if (year === 2019) { add(5, 1); add(10, 22); }   // 即位に伴う祝日
+  // 海の日・山の日・スポーツの日（2020・2021年はオリンピックのため移動）
+  if (year === 2020) { add(7, 23); add(7, 24); add(8, 10); }
+  else if (year === 2021) { add(7, 22); add(7, 23); add(8, 8); }
+  else { add(7, nthMonday(7, 3)); add(8, 11); add(10, nthMonday(10, 2)); }
+  add(9, nthMonday(9, 3));                     // 敬老の日
+  add(9, Math.floor(23.2488 + 0.242194 * (year - 1980)) - Math.floor((year - 1980) / 4));   // 秋分の日
+  add(11, 3);                                  // 文化の日
+  add(11, 23);                                 // 勤労感謝の日
+  if (year <= 2018) add(12, 23);               // 天皇誕生日（平成）
+
+  // 国民の休日：前日と翌日がどちらも祝日の平日（日曜を除く）
+  for (let month = 1; month <= 12; month++) {
+    const last = new Date(year, month, 0).getDate();
+    for (let day = 1; day <= last; day++) {
+      if (holidays.has(key(month, day)) || new Date(year, month - 1, day).getDay() === 0) continue;
+      if (holidays.has(shift(month, day, -1)) && holidays.has(shift(month, day, 1))) add(month, day);
+    }
+  }
+
+  // 振替休日：日曜が祝日なら、次の祝日でない日
+  [...holidays].sort().forEach(k => {
+    const [y, m, d] = k.split('-').map(Number);
+    if (new Date(y, m - 1, d).getDay() !== 0) return;
+    let n = 1;
+    while (holidays.has(shift(m, d, n))) n++;
+    const date = new Date(y, m - 1, d + n);
+    if (date.getFullYear() === year) add(date.getMonth() + 1, date.getDate());
+  });
+
+  calendarHolidayCache.set(year, holidays);
+  return holidays;
+}
+
 // 月を n か月ずらす（年をまたいでもよい）
 function calendarShiftMonth(n) {
   const index = calYear * 12 + (calMonth - 1) + n;
