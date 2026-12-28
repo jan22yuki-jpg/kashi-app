@@ -4,7 +4,7 @@
 //   手順2：targetMonthly（月ごとの目安の配り直し）
 //   手順3：targetHoursLeft（今月あと何時間：実質時給・0.5時間切り捨て・バイト先ごと）
 //   手順4：targetWarning（黄：月の目安超過、赤：見込み年収が上限以上）
-//   手順5：test/test-target.js でテスト検証e
+//   手順5：test/test-target.js でテスト検証
 
 // ============================================================
 // 共通道具：日付・締め日/給料日・シフト金額・勤務時間の解決
@@ -176,24 +176,21 @@ function resolveTargetDayPay(shift, job) {
   return Math.floor(hours * wage);
 }
 
+// 1回分の金額は calcShiftIncome を優先（自分で計算しない）
 function resolveTargetShiftIncome(shift, job) {
   if (typeof calcShiftIncome === "function") {
-    try {
-      const calcShift = {
-        ...shift,
-        start: shift.start ?? shift.startTime,
-        end: shift.end ?? shift.endTime,
-        breakMin: shift.breakMin ?? shift.breakMinutes ?? 0,
-      };
-      const calcJob = {
-        ...job,
-        money: job.money ?? job.hourlyWage,
-        transport: job.transport ?? job.transportFee ?? 0,
-      };
-      return calcShiftIncome(calcShift, calcJob);
-    } catch (_) {
-      // フォールバック
-    }
+    const calcShift = {
+      ...shift,
+      start: shift.start ?? shift.startTime,
+      end: shift.end ?? shift.endTime,
+      breakMin: shift.breakMin ?? shift.breakMinutes ?? 0,
+    };
+    const calcJob = {
+      ...job,
+      money: job.money ?? job.hourlyWage,
+      transport: job.transport ?? job.transportFee ?? 0,
+    };
+    return calcShiftIncome(calcShift, calcJob);
   }
   const dayPay = resolveTargetDayPay(shift, job);
   const transport = Number(
@@ -274,8 +271,7 @@ function resolveJobTargetYear(
   return Number.isFinite(payYear) ? payYear : fallbackYear;
 }
 
-// home.js からの呼び出し（paidSoFar に otherIncome を足して渡す場合）と
-// 直接 loadData() を渡す場合の二重加算を防ぐヘルパー
+// home.js 側で paidSoFar に otherIncome を合算して渡すため、ここでは足さない
 function resolvePaidAmountForTarget(settings = {}, data = {}) {
   const basePaid = Number(
     settings.paidSoFar ??
@@ -284,13 +280,73 @@ function resolvePaidAmountForTarget(settings = {}, data = {}) {
       data.paidIncome ??
       0
   );
-  const otherIncome = Number(settings.otherIncome ?? data.otherIncome ?? 0);
-  // home.js 側で alreadyCombinedOtherIncome フラグを付けられるようにしつつ、
-  // 付けられていない場合はそのまま basePaid を返す
-  if (data._homeCombinedOtherIncome) {
-    return basePaid;
+  return basePaid;
+}
+
+// 1か月ごとの交通費を calcMonthTransport(data, targetYear) から取得
+function resolveMonthlyTransportEntries(
+  data,
+  jobs,
+  normalizedShifts,
+  targetYear,
+  isAfterInputDate
+) {
+  if (typeof calcMonthTransport !== "function") return [];
+
+  let rawList = [];
+  try {
+    rawList = calcMonthTransport(data, targetYear) ?? [];
+  } catch (_) {
+    return [];
   }
-  return basePaid + (otherIncome > 0 ? 0 : 0);
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+
+  const jobMap = new Map(
+    (jobs ?? []).map((j, idx) => [j.id ?? j.jobId ?? `job-${idx}`, j])
+  );
+
+  // payDate と jobId に一致するシフトがあれば、その勤務年月を優先して紐づける
+  const shiftMonthByKey = new Map();
+  for (const s of normalizedShifts ?? []) {
+    const key = `${s.jobId}|${s.payday}`;
+    if (!shiftMonthByKey.has(key)) {
+      shiftMonthByKey.set(key, {
+        workYear: s.workYear,
+        workMonth: s.workMonth,
+      });
+    }
+  }
+
+  const entries = [];
+  for (const item of rawList) {
+    if (!item || !item.payDate) continue;
+    const payDate = String(item.payDate);
+    const payYear = Number(payDate.slice(0, 4));
+    if (payYear !== targetYear) continue;
+    if (!isAfterInputDate(payDate)) continue;
+
+    const amount = Number(item.amount ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+
+    const jobId = item.jobId;
+    if (!jobMap.has(jobId)) continue;
+
+    const matchedYM = shiftMonthByKey.get(`${jobId}|${payDate}`);
+    const workYear = matchedYM ? matchedYM.workYear : payYear;
+    const workMonth = matchedYM
+      ? matchedYM.workMonth
+      : Number(payDate.slice(5, 7));
+
+    entries.push({
+      jobId,
+      payDate,
+      payYear,
+      workYear,
+      workMonth,
+      amount,
+    });
+  }
+  return entries;
 }
 
 // ============================================================
@@ -386,24 +442,51 @@ function computeTargetForYear(data = {}, todayStr, explicitTargetYear) {
   const targetYear =
     explicitTargetYear ?? (jobs.length > 0 ? earliestYear : currentYear);
 
-  // 1-2. 今年もらった額：入力日の年が対象年より前なら、対象年の年収には入れない
+  // 1-2. 今年もらった額：入力日の年が対象年より前なら入れない
   const paidYear = paidAmountDate
     ? Number(String(paidAmountDate).slice(0, 4))
     : targetYear;
   const paidForTarget = paidYear < targetYear ? 0 : paidAmountSoFar;
 
-  const estimatedAnnualIncome =
+  const monthlyTransportEntries = resolveMonthlyTransportEntries(
+    data,
+    jobs,
+    normalizedShifts,
+    targetYear,
+    isAfterInputDate
+  );
+
+  const fallbackAnnualIncome =
     paidForTarget +
     normalizedShifts
       .filter((s) => s.payYear === targetYear && isAfterInputDate(s.payday))
-      .reduce((sum, s) => sum + s.amount, 0);
+      .reduce((sum, s) => sum + s.amount, 0) +
+    monthlyTransportEntries.reduce((sum, e) => sum + e.amount, 0);
+
+  let estimatedAnnualIncome = fallbackAnnualIncome;
+  if (typeof calcExpectedIncome === "function") {
+    try {
+      // home.js 側で paidSoFar に otherIncome を合算して渡す前提にそろえ、二重加算を防ぐ
+      const calcData = {
+        ...data,
+        settings: {
+          ...settings,
+          paidSoFar: paidAmountSoFar,
+          otherIncome: 0,
+        },
+      };
+      estimatedAnnualIncome = calcExpectedIncome(calcData, targetYear);
+    } catch (_) {
+      estimatedAnnualIncome = fallbackAnnualIncome;
+    }
+  }
 
   // --- [手順1 続き] 1-3. 月の一覧を「今年の1月〜対象年の12月」で作る ---
   const months = [];
   for (let y = currentYear; y <= targetYear; y++) {
     for (let m = 1; m <= 12; m++) {
       const weight = calcTargetMonthWeight(y, m, jobs, targetYear, blockedSet);
-      const registeredAmount = normalizedShifts
+      const shiftAmount = normalizedShifts
         .filter(
           (s) =>
             s.workYear === y &&
@@ -412,7 +495,16 @@ function computeTargetForYear(data = {}, todayStr, explicitTargetYear) {
             isAfterInputDate(s.payday)
         )
         .reduce((sum, s) => sum + s.amount, 0);
+      const transportAmount = monthlyTransportEntries
+        .filter(
+          (e) =>
+            e.workYear === y &&
+            e.workMonth === m &&
+            e.payYear === targetYear
+        )
+        .reduce((sum, e) => sum + e.amount, 0);
 
+      const registeredAmount = shiftAmount + transportAmount;
       const isFromThisMonth =
         y > currentYear || (y === currentYear && m >= currentMonth);
 
@@ -430,6 +522,17 @@ function computeTargetForYear(data = {}, todayStr, explicitTargetYear) {
     months.find((x) => x.year === y && x.month === m);
 
   // --- [手順2] 月ごとの目安の配り直し（目安を超えた月を除いて残りを配る） ---
+  const fixedTransport = monthlyTransportEntries
+    .filter((e) => {
+      const mInfo = findMonth(e.workYear, e.workMonth);
+      const isPastMonth =
+        e.workYear < currentYear ||
+        (e.workYear === currentYear && e.workMonth < currentMonth);
+      const isZeroWeight = mInfo && mInfo.weight === 0;
+      return isPastMonth || isZeroWeight;
+    })
+    .reduce((sum, e) => sum + e.amount, 0);
+
   const fixedAmount =
     paidForTarget +
     normalizedShifts
@@ -443,7 +546,8 @@ function computeTargetForYear(data = {}, todayStr, explicitTargetYear) {
         const isZeroWeight = mInfo && mInfo.weight === 0;
         return isPastMonth || isZeroWeight;
       })
-      .reduce((sum, s) => sum + s.amount, 0);
+      .reduce((sum, s) => sum + s.amount, 0) +
+    fixedTransport;
 
   const availableBudget = Math.max(0, effectiveLimit - fixedAmount);
   const targetMonths = months.filter((m) => m.isTargetMonth);
@@ -532,7 +636,6 @@ function computeTargetForYear(data = {}, todayStr, explicitTargetYear) {
     }
   }
 
-  // 直し方2：赤の警告の超過額は rawLimit（150万円）との差にする
   let redAlert = null;
   if (estimatedAnnualIncome > effectiveLimit) {
     const excessYen = estimatedAnnualIncome - rawLimit;
@@ -604,7 +707,7 @@ function computeTargetCore(data = {}, todayStr) {
     return yearCoreCache.get(yr);
   };
 
-  // --- [手順3] 今月あと何時間（バイト先ごとに年を分けて算出） ---
+  // --- [手順3] 今月あと何時間（バイト先ごとに年を分けて算出・今回は変更しない） ---
   const hoursLeftByJob = jobs.map((job, idx) => {
     const jobId = job.id ?? job.jobId ?? `job-${idx}`;
     const jobTargetYear = resolveJobTargetYear(
@@ -668,17 +771,14 @@ function computeTargetCore(data = {}, todayStr) {
 // 公開API（手順2・手順3・手順4 のエントリーポイント）
 // ============================================================
 
-// 手順2：月ごとの目安
 function targetMonthly(data, today, targetYear) {
   return computeTargetForYear(data, today, targetYear).monthlyTargets;
 }
 
-// 手順3：今月あと何時間（バイト先ごとに支給年で算出）
 function targetHoursLeft(data, today) {
   return computeTargetCore(data, today).hoursLeftByJob;
 }
 
-// 手順4：警告（黄・赤・なし）
 function targetWarning(data, today, targetYear) {
   const core = computeTargetForYear(data, today, targetYear);
   return {
@@ -688,7 +788,6 @@ function targetWarning(data, today, targetYear) {
   };
 }
 
-// 手順5：テスト（test/test-target.js）および Node.js からの利用用エクスポート
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     targetMonthly,
