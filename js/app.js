@@ -8,6 +8,9 @@ function showTab(name) {
   document.querySelectorAll('.tabs button').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === name);
   });
+  // カレンダーを開くたびに、最新のデータで描き直す（calendar.js の calRender）
+  // 設定でバイト先を消したり名前を変えたりしたあとも、前の表示が残らないようにする
+  if (name === 'calendar' && typeof calRender === 'function') calRender();
 }
 
 // タブが押されたら showTab を呼ぶ
