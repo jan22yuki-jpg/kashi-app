@@ -28,6 +28,10 @@ settingsSection.innerHTML = `
       <input id="job-name" type="text" maxlength="60" required>
       <label for="job-money">時給（円）</label>
       <input id="job-money" type="number" min="1" step="1" placeholder="例：1100" required>
+      <label for="job-weekend-money">土日祝の時給（円）</label>
+      <input id="job-weekend-money" type="number" min="1" step="1" placeholder="平日と同じなら空のまま">
+      <label for="job-night-rate">深夜手当（22時〜翌5時）の割合（%）</label>
+      <input id="job-night-rate" type="number" min="0" max="100" step="1" value="25" required>
       <label for="job-closing">締め日</label>
       <select id="job-closing" required>
         <option value="end">月末</option>
@@ -43,7 +47,13 @@ settingsSection.innerHTML = `
         <option value="end">月末</option>
         ${Array.from({ length: 31 }, (_, index) => `<option value="${index + 1}">${index + 1}日</option>`).join('')}
       </select>
-      <label for="job-transport">1回あたりの交通費（円）</label>
+      <label for="job-transport-type">交通費の種類</label>
+      <select id="job-transport-type" required>
+        <option value="shift">1回ごと</option>
+        <option value="month">1か月ごと</option>
+        <option value="none">なし</option>
+      </select>
+      <label id="job-transport-label" for="job-transport">1回あたりの交通費（円）</label>
       <input id="job-transport" type="number" min="0" step="1" value="0" required>
       <div class="settings-actions">
         <button id="job-submit" type="submit">追加</button>
@@ -106,6 +116,10 @@ const jobClosingInput = document.getElementById('job-closing');
 const jobPayMonthInput = document.getElementById('job-pay-month');
 const jobPayDayInput = document.getElementById('job-pay-day');
 const jobTransportInput = document.getElementById('job-transport');
+const jobWeekendInput = document.getElementById('job-weekend-money');
+const jobNightRateInput = document.getElementById('job-night-rate');
+const jobTransportTypeInput = document.getElementById('job-transport-type');
+const jobTransportLabel = document.getElementById('job-transport-label');
 const jobCount = document.getElementById('job-count');
 
 function settingsShowMessage(message, isError) {
@@ -118,6 +132,15 @@ function settingsToday() {
   const date = new Date();
   const pad = value => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// 交通費の種類に合わせて、金額の欄の名前を変える（「なし」なら金額は入れない）
+function settingsUpdateTransportField() {
+  const type = jobTransportTypeInput.value;
+  jobTransportLabel.textContent =
+    type === 'month' ? '1か月あたりの交通費（円）' : '1回あたりの交通費（円）';
+  jobTransportInput.disabled = type === 'none';
+  if (type === 'none') jobTransportInput.value = '0';
 }
 
 function settingsSetJobFormOpen(isOpen) {
@@ -152,7 +175,16 @@ function settingsRenderJobs(jobs) {
       `締め日 ${closing === 'end' ? '月末' : `${closing}日`}・${job.payMonth === 0 ? '当月払い' : '翌月払い'}・給料日 ${payDay === 'end' ? '月末' : `${payDay}日`}`;
     const transport = document.createElement('span');
     transport.textContent = `交通費 ${(job.transport ?? 0).toLocaleString('ja-JP')}円／回`;
-    details.append(name, money, payment, transport);
+    const type = job.transportType ?? 'shift';
+    if (type === 'none') {
+      transport.textContent = '交通費 なし';
+    } else if (type === 'month') {
+      transport.textContent = `交通費 ${(job.transport ?? 0).toLocaleString('ja-JP')}円／1か月`;
+    }
+    const extra = document.createElement('span');
+    extra.textContent =
+      `土日祝 ${job.weekendMoney == null ? '平日と同じ' : `${job.weekendMoney.toLocaleString('ja-JP')}円`}・深夜手当 ${job.nightRate ?? 25}%`;
+    details.append(name, money, extra, payment, transport);
     const actions = document.createElement('div');
     actions.className = 'settings-actions';
     const edit = document.createElement('button');
@@ -176,6 +208,7 @@ function settingsRenderJobs(jobs) {
 function settingsResetJobForm() {
   editingJobIndex = null;
   jobForm.reset();
+  settingsUpdateTransportField();
   settingsSetJobFormOpen(false);
   document.getElementById('job-form-heading').textContent = 'バイト先を追加';
   document.getElementById('job-submit').textContent = '追加';
@@ -254,13 +287,29 @@ jobForm.addEventListener('submit', event => {
   event.preventDefault();
   const name = jobNameInput.value.trim();
   const money = Number(jobMoneyInput.value);
-  const transport = Number(jobTransportInput.value);
+  const weekendText = jobWeekendInput.value.trim();
+  const weekendMoney = weekendText === '' ? null : Number(weekendText);   // 空なら平日と同じ（null）
+  const nightRate = Number(jobNightRateInput.value);
+  const transportType = jobTransportTypeInput.value;
+  const transport = transportType === 'none' ? 0 : Number(jobTransportInput.value);
   if (!name) {
     settingsShowMessage('バイト先の名前を入力してください。', true);
     return;
   }
   if (!Number.isSafeInteger(money) || money < 1) {
     settingsShowMessage('時給は1円以上の整数で入力してください。', true);
+    return;
+  }
+  if (weekendMoney !== null && (!Number.isSafeInteger(weekendMoney) || weekendMoney < 1)) {
+    settingsShowMessage('土日祝の時給は1円以上の整数で入力してください（平日と同じなら空のまま）。', true);
+    return;
+  }
+  if (jobNightRateInput.value.trim() === '' || !Number.isInteger(nightRate) || nightRate < 0 || nightRate > 100) {
+    settingsShowMessage('深夜手当の割合は0〜100の整数で入力してください（手当がなければ0）。', true);
+    return;
+  }
+  if (!['shift', 'month', 'none'].includes(transportType)) {
+    settingsShowMessage('交通費の種類を選んでください。', true);
     return;
   }
   if (!Number.isSafeInteger(transport) || transport < 0) {
@@ -274,6 +323,7 @@ jobForm.addEventListener('submit', event => {
     return;
   }
   const job = {
+    ...(editingJobIndex === null ? {} : data.jobs[editingJobIndex]),   // 編集のとき、ここにない項目も消さない
     id: editingJobIndex === null
       ? `job-${Date.now()}`
       : data.jobs[editingJobIndex].id,
@@ -282,6 +332,9 @@ jobForm.addEventListener('submit', event => {
     closing: jobClosingInput.value === 'end' ? 'end' : Number(jobClosingInput.value),
     payMonth: Number(jobPayMonthInput.value),
     payDay: jobPayDayInput.value === 'end' ? 'end' : Number(jobPayDayInput.value),
+    weekendMoney,
+    nightRate,
+    transportType,
     transport
   };
   if (editingJobIndex === null) {
@@ -307,7 +360,11 @@ jobList.addEventListener('click', event => {
     jobClosingInput.value = String(job.closing ?? 'end');
     jobPayMonthInput.value = String(job.payMonth ?? 1);
     jobPayDayInput.value = String(job.payDay ?? 'end');
+    jobWeekendInput.value = job.weekendMoney == null ? '' : String(job.weekendMoney);
+    jobNightRateInput.value = String(job.nightRate ?? 25);
+    jobTransportTypeInput.value = job.transportType ?? 'shift';
     jobTransportInput.value = String(job.transport ?? 0);
+    settingsUpdateTransportField();
     document.getElementById('job-form-heading').textContent = 'バイト先を編集';
     document.getElementById('job-submit').textContent = '変更を保存';
     document.getElementById('cancel-job-edit').hidden = false;
@@ -324,15 +381,15 @@ jobList.addEventListener('click', event => {
   }
 });
 
+jobTransportTypeInput.addEventListener('change', settingsUpdateTransportField);
+
 document.getElementById('cancel-job-edit').addEventListener('click', settingsResetJobForm);
 
 document.getElementById('clear-app-data').addEventListener('click', () => {
   if (!window.confirm('給料・その他の収入・バイト先・シフト・入れない期間をすべて削除しますか？')) return;
-  saveData(storageEmpty());
-  settingsResetJobForm();
-  settingsRender();
-  if (typeof homeRender === 'function') homeRender(homeDummy);
-  settingsShowMessage('保存データを削除しました。', false);
+  // 保存データを消して読み込み直す。バイト先が0件なので、setup.js が初回設定の画面を出す
+  localStorage.removeItem(STORAGE_KEY);
+  location.reload();
 });
 
 document.querySelector('[data-tab="home"]').addEventListener('click', () => {
