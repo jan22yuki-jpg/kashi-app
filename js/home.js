@@ -165,15 +165,6 @@ homeStyles.textContent = `
     color: #303740;
     font: inherit;
   }
-  .home-hours-list {
-    display: grid;
-    gap: 6px;
-    margin: 8px 0 0;
-    padding: 0;
-    color: #475467;
-    font-size: 14px;
-    list-style: none;
-  }
   .home-section {
     margin-top: 14px;
   }
@@ -459,7 +450,6 @@ function homeRender() {
   let selectedYearShiftIncome = 0;
   let jobsLoadError = '';
   let targetResult = null;
-  let hoursLeftByJob = [];
   let paidApplies = true;   // 「今年もらった額」を表示する年の収入に入れるか
   const currentDate = new Date();
   const currentYear = currentDate.getFullYear();
@@ -499,7 +489,6 @@ function homeRender() {
         todayStr,
         homeSelectedYear
       );
-      hoursLeftByJob = targetHoursLeft(targetData, todayStr);
       expectedIncome = targetResult.estimatedAnnualIncome;
 
       // 入力日の年が表示する年より前なら、もらった額は入らない（target.js と同じルール）
@@ -645,8 +634,6 @@ function homeRender() {
           <section class="home-summary-card">
             <h2>上限まで</h2>
             <strong>${expectedIncomeError ? '—' : yen(remainingIncome)}</strong>
-            <p>あと何時間（職場ごと）</p>
-            <ul id="home-hours-list" class="home-hours-list"></ul>
           </section>
         </div>
       </div>
@@ -690,14 +677,10 @@ function homeRender() {
   }
 
   const jobsList = document.getElementById('home-jobs-list');
-  const hoursList = document.getElementById('home-hours-list');
   if (jobsLoadError) {
     const errorMessage = document.getElementById('home-jobs-error');
     errorMessage.textContent = jobsLoadError;
     errorMessage.hidden = false;
-    const hoursError = document.createElement('li');
-    hoursError.textContent = 'バイト先を読み込めません。設定を確認してください。';
-    hoursList.appendChild(hoursError);
     return;
   }
 
@@ -705,27 +688,10 @@ function homeRender() {
     const emptyMessage = document.createElement('li');
     emptyMessage.textContent = '登録がありません。設定からバイト先を追加できます。';
     jobsList.appendChild(emptyMessage);
-    const emptyHours = document.createElement('li');
-    emptyHours.textContent = '設定からバイト先を登録してください。';
-    hoursList.appendChild(emptyHours);
     return;
   }
 
   savedJobs.forEach((job, index) => {
-    const jobId = job.id ?? job.jobId ?? `job-${index}`;
-    const jobHours = hoursLeftByJob.find(hours =>
-      String(hours.jobId) === String(jobId)
-    );
-    const hoursItem = document.createElement('li');
-    // 給料日が来年になるバイト先は「2027年分」のように年を添える
-    const targetYearLabel = jobHours && jobHours.targetYear !== currentYear
-      ? `（${jobHours.targetYear}年分）`
-      : '';
-    hoursItem.textContent = jobHours
-      ? `${job.name}：あと${jobHours.hours.toFixed(1)}時間${targetYearLabel}`
-      : `${job.name}：今月の目安を計算できませんでした`;
-    hoursList.appendChild(hoursItem);
-
     const item = document.createElement('li');
     const name = document.createElement('strong');
     name.textContent = job.name;
